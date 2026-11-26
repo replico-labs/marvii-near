@@ -155,6 +155,16 @@ export function evm_signed_tx(tx_json: string, mpc_signature_json: string): stri
 export function extension_move_message(chain_id: string, wallet: string, nonce: number, created_at_secs: bigint, add: string, remove_json: string): string;
 
 /**
+ * The exact `spotSend` action Hyperliquid receives (its nonce must equal `time`).
+ */
+export function hl_hype_to_evm_action(amount: string, time: bigint): string;
+
+/**
+ * The EIP-712 digest of a `spotSend` of HYPE to its system address, on Hyperliquid testnet.
+ */
+export function hl_hype_to_evm_hash(amount: string, time: bigint): string;
+
+/**
  * The exact action Hyperliquid receives, for the page to send.
  */
 export function hl_transfer_action(amount: string, to_perp: boolean, nonce: bigint): string;
@@ -217,6 +227,11 @@ export function owner_eddsa_sign_message(chain_id: string, wallet: string, nonce
  * from anyone else.
  */
 export function owner_evm_sign_message(chain_id: string, wallet: string, nonce: number, created_at_secs: bigint, signer: string, tx_json: string): string;
+
+/**
+ * The passkey's request to sign that digest with the account's EVM key.
+ */
+export function owner_hl_hype_to_evm_message(chain_id: string, wallet: string, nonce: number, created_at_secs: bigint, signer: string, amount: string, time: bigint): string;
 
 /**
  * The passkey's request: the wallet asks the MPC signer to sign that
@@ -356,6 +371,8 @@ export interface InitOutput {
     readonly evm_send_tx: (a: bigint, b: bigint, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number, number];
     readonly evm_signed_tx: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly extension_move_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number) => [number, number, number, number];
+    readonly hl_hype_to_evm_action: (a: number, b: number, c: bigint) => [number, number, number, number];
+    readonly hl_hype_to_evm_hash: (a: number, b: number, c: bigint) => [number, number, number, number];
     readonly hl_transfer_action: (a: number, b: number, c: number, d: bigint) => [number, number, number, number];
     readonly hl_transfer_hash: (a: number, b: number, c: number, d: bigint) => [number, number, number, number];
     readonly legacy_plan: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number, number];
@@ -366,6 +383,7 @@ export interface InitOutput {
     readonly owner_ecdsa_multi_sign_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number, number];
     readonly owner_eddsa_sign_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number, number];
     readonly owner_evm_sign_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number) => [number, number, number, number];
+    readonly owner_hl_hype_to_evm_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: bigint) => [number, number, number, number];
     readonly owner_hl_transfer_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: bigint) => [number, number, number, number];
     readonly request_hash: (a: number, b: number) => [number, number, number, number];
     readonly solana_signed_tx: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

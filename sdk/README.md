@@ -26,6 +26,8 @@ const publicKey = await signer.getPublicKey();   // also sets signer.keyProof
 
 `OutLayerSigner` uses Marvii's OutLayer module (`near/agent/outlayer`, published as sha256 `02954a8c…7860`). Inside OutLayer's Intel TDX enclave, the module derives an ed25519 key bound to its own build and to `operator`; the key never leaves it. The module builds each message itself from the action's fields and never signs bytes it is handed. Each signature is an OutLayer run, paid for by `operator`, and each run has a TDX attestation.
 
+**Fund the operator yourself.** The app running the agent pays for its users' signatures; Marvii doesn't. On testnet a signature cost about 0.003–0.004 NEAR all in (the run, about 0.001 NEAR, plus gas). Each run also holds 0.02 NEAR for its output, which OutLayer refunds; the SDK attaches it, since without it the run ends `output_storage_unpaid` and returns no signature. 2 NEAR covered several hundred signatures for Marvii bot. Keep one operator per app: the TEE key is derived from the operator and the module, so whoever controls the operator account can use that app's agent keys (within each grant), and no one else can.
+
 **The wallet page approves only keys held this way.** The permission link carries `signer.keyProof`: the NEAR transaction of the OutLayer run that made the key. The page reads it on NEAR and checks that it ran Marvii's published module on `public_key` and returned this exact key. A link without it, or with a proof for another key, can't be approved.
 
 `LocalSigner` (a key in your own process, from `generateKey()`) is for tests against your own extension and page; near.marvii.xyz won't approve it.
