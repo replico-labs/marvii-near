@@ -282,7 +282,8 @@ async fn outlayer_run(path: &str, input: &str) -> Result<Value> {
     let limits = json!({ "max_instructions": 1_000_000_000u64, "max_memory_mb": 64, "max_execution_seconds": 20 });
     let near = op.near()?;
     let cost: String = near.view(&outlayer(), "estimate_execution_cost").args(json!({ "resource_limits": limits, "input_len": input.len() })).await?;
-    let deposit = NearToken::from_yoctonear(cost.parse::<u128>()?);
+    // Plus 0.02 NEAR held for the run's output (refunded); without it the run ends output_storage_unpaid.
+    let deposit = NearToken::from_yoctonear(cost.parse::<u128>()? + 20_000_000_000_000_000_000_000);
     let sent = near
         .call(&outlayer(), "request_execution")
         .args(json!({

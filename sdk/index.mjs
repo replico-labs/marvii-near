@@ -1,7 +1,7 @@
 // Marvii agent SDK: give an AI agent (or any program) a Marvii wallet.
 //
 // The agent holds only a session key. The wallet's owner approves what that
-// key may do with their passkey, on near.marvii.xyz, and Marvii's extension
+// key may do with their passkey, on a Marvii wallet page, and Marvii's extension
 // contract checks every action against that grant before NEAR's Chain
 // Signatures sign it. The agent never holds the wallet's keys.
 //
@@ -19,13 +19,25 @@
 
 import crypto from 'node:crypto';
 
+/**
+ * Marvii's wallet pages. Each has its own passkeys, so an owner's wallet lives
+ * on the page they created it on: send each owner's link to that page.
+ */
+export const PAGES = Object.freeze({
+  xyz: 'https://near.marvii.xyz',
+  tech: 'https://near.marvii.tech',
+});
+
 export const DEFAULTS = {
-  page: 'https://near.marvii.xyz',
+  page: PAGES.xyz,
   relayer: 'https://relayer.marvii.xyz',
 };
 const DOMAIN = 'marvii-session-v1';
 /** How long a signed message stays valid (the extension accepts up to 10 minutes). */
 const DEADLINE_MS = 5 * 60_000;
+/** Held by OutLayer for the run's output (about 0.0095 NEAR for a signature) and refunded. Without it the run
+ *  ends with output_storage_unpaid and returns no signature. */
+const OUTPUT_STORAGE = 20_000_000_000_000_000_000_000n;
 const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
 
 // ---------------------------------------------------------------- keys ----
@@ -104,7 +116,7 @@ export class OutLayerSigner {
     const limits = { max_instructions: 1_000_000_000, max_memory_mb: 64, max_execution_seconds: 20 };
     const cost = await account.viewFunction({ contractId: this.o.outlayer, methodName: 'estimate_execution_cost', args: { resource_limits: limits, input_len: text.length } });
     const r = await account.functionCall({
-      contractId: this.o.outlayer, methodName: 'request_execution', gas: 150_000_000_000_000n, attachedDeposit: BigInt(cost),
+      contractId: this.o.outlayer, methodName: 'request_execution', gas: 150_000_000_000_000n, attachedDeposit: BigInt(cost) + OUTPUT_STORAGE,
       args: { source: { WasmUrl: { url: this.o.moduleUrl, hash: this.o.moduleHash, build_target: 'wasm32-wasip2' } }, resource_limits: limits, input_data: text, response_format: 'Json' },
     });
     const v = r.status?.SuccessValue;

@@ -817,6 +817,62 @@ export function extension_move_message(chain_id, wallet, nonce, created_at_secs,
 }
 
 /**
+ * The exact `spotSend` action Hyperliquid receives (its nonce must equal `time`).
+ * @param {string} amount
+ * @param {bigint} time
+ * @returns {string}
+ */
+export function hl_hype_to_evm_action(amount, time) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const val2 = BigInt.asIntN(64, time);
+        const ptr0 = passStringToWasm0(amount, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.hl_hype_to_evm_action(ptr0, len0, val2);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * The EIP-712 digest of a `spotSend` of HYPE to its system address, on Hyperliquid testnet.
+ * @param {string} amount
+ * @param {bigint} time
+ * @returns {string}
+ */
+export function hl_hype_to_evm_hash(amount, time) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const val2 = BigInt.asIntN(64, time);
+        const ptr0 = passStringToWasm0(amount, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.hl_hype_to_evm_hash(ptr0, len0, val2);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * The exact action Hyperliquid receives, for the page to send.
  * @param {string} amount
  * @param {boolean} to_perp
@@ -1231,6 +1287,56 @@ export function owner_evm_sign_message(chain_id, wallet, nonce, created_at_secs,
         return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_free(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * The passkey's request to sign that digest with the account's EVM key.
+ * @param {string} chain_id
+ * @param {string} wallet
+ * @param {number} nonce
+ * @param {bigint} created_at_secs
+ * @param {string} signer
+ * @param {string} amount
+ * @param {bigint} time
+ * @returns {string}
+ */
+export function owner_hl_hype_to_evm_message(chain_id, wallet, nonce, created_at_secs, signer, amount, time) {
+    let deferred9_0;
+    let deferred9_1;
+    try {
+        const val5 = +nonce;
+        const val6 = BigInt.asIntN(64, created_at_secs);
+        const val7 = BigInt.asIntN(64, time);
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passStringToWasm0(chain_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(wallet, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(signer, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passStringToWasm0(amount, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.owner_hl_hype_to_evm_message(ptr0, len0, ptr1, len1, val5, val6, ptr2, len2, ptr3, len3, val7);
+        var ptr8 = ret[0];
+        var len8 = ret[1];
+        if (ret[3]) {
+            ptr8 = 0; len8 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred9_0 = ptr8;
+        deferred9_1 = len8;
+        return getStringFromWasm0(ptr8, len8);
+    } finally {
+        wasm.__wbindgen_free(deferred9_0, deferred9_1, 1);
     }
 }
 

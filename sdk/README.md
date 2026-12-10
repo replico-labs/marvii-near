@@ -14,7 +14,7 @@ owner ── opens the permission link ──▶ near.marvii.xyz ──▶ passk
 Node 18 or later. No dependencies for local keys. `near-api-js` is needed only if you use `OutLayerSigner` without your own `run` function.
 
 ```js
-import { OutLayerSigner, permissionLink, waitForApproval, MarviiAgent, nearCall } from '@replico-labs/marvii-sdk';
+import { OutLayerSigner, permissionLink, PAGES, waitForApproval, MarviiAgent, nearCall } from '@replico-labs/marvii-sdk';
 ```
 
 ## 1. A session key, inside OutLayer's TEE
@@ -25,6 +25,8 @@ const publicKey = await signer.getPublicKey();   // also sets signer.keyProof
 ```
 
 `OutLayerSigner` uses Marvii's OutLayer module (`near/agent/outlayer`, published as sha256 `02954a8c…7860`). Inside OutLayer's Intel TDX enclave, the module derives an ed25519 key bound to its own build and to `operator`; the key never leaves it. The module builds each message itself from the action's fields and never signs bytes it is handed. Each signature is an OutLayer run, paid for by `operator`, and each run has a TDX attestation.
+
+**Fund the operator yourself.** The app running the agent pays for its users' signatures; Marvii doesn't. On testnet a signature cost about 0.003–0.004 NEAR all in (the run, about 0.001 NEAR, plus gas). Each run also holds 0.02 NEAR for its output, which OutLayer refunds; the SDK attaches it, since without it the run ends `output_storage_unpaid` and returns no signature. 2 NEAR covered several hundred signatures for Marvii bot. Keep one operator per app: the TEE key is derived from the operator and the module, so whoever controls the operator account can use that app's agent keys (within each grant), and no one else can.
 
 **The wallet page approves only keys held this way.** The permission link carries `signer.keyProof`: the NEAR transaction of the OutLayer run that made the key. The page reads it on NEAR and checks that it ran Marvii's published module on `public_key` and returned this exact key. A link without it, or with a proof for another key, can't be approved.
 
@@ -47,10 +49,13 @@ const link = permissionLink({
     caps: [{ asset: 'near', daily: '50000000000000000000000' }],
   },
   returnUrl: 'https://example.com/connected',   // optional: the page sends the owner back with ?wallet=&key_id=
+  page: PAGES.xyz,    // optional: which wallet page (the default); see below
 });
 ```
 
-The owner opens the link on near.marvii.xyz. The page:
+**Two wallet pages:** `PAGES.xyz` (https://near.marvii.xyz, the default) and `PAGES.tech` (https://near.marvii.tech). A passkey belongs to the site it was made on, so each page has its own passkeys and its own wallets: the same person gets a different wallet on each. Send each owner to the page their wallet is on. If you don't know, offer both and remember which one they came back from (add it to `returnUrl`, e.g. `?site=tech`). Everything after the link (signing, approvals, `waitForApproval`, `waitForOwner`) goes through the relayer and works the same for both.
+
+The owner opens the link on the wallet page. The page:
 - fills in the wallet's own addresses (`{evm_self}`, `{sol_self}`, `{ton_self}`, `{tron_self}`, `{stellar_self}`, `{xrp_self}`, `{xrp_pk}`);
 - shows every permission in plain words on its Confirm screen, together with the app's name, marked as the app's own claim;
 - signs the grant with the owner's passkey.

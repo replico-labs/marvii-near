@@ -683,6 +683,26 @@ fn hl_transfer_matches_python_sdk() {
     assert_eq!(req["payload_v2"]["Ecdsa"], "d2ac30285e8c22abc0a3488db648ca40915c2219902061d47fc20fdcdb137a2b");
 }
 
+/// Reference: viem `hashTypedData` for HyperliquidTransaction:SpotSend,
+/// testnet, signatureChainId 0x66eee: 0.5 HYPE to 0x2222…2222 at time
+/// 1700000000000. (viem gives d2ac3028… for the usdClassTransfer case above,
+/// matching the Python SDK.)
+#[test]
+fn hl_hype_to_evm_matches_viem() {
+    assert_eq!(hl_hype_to_evm_hash("0.5", 1_700_000_000_000).unwrap(), "683a4d550e94a65fe756032b0b909d3f3270db5798f1d98037c17c10f070b5df");
+    for bad in ["0.50", "05", "0", "-1", "1e3", "1.123456789", "", "."] {
+        assert!(hl_hype_to_evm_hash(bad, 1).is_err(), "{bad}");
+    }
+    assert!(hl_hype_to_evm_hash("1.12345678", 1).is_ok());
+    let a: serde_json::Value = serde_json::from_str(&hl_hype_to_evm_action("0.5", 1_700_000_000_000).unwrap()).unwrap();
+    assert_eq!(a["type"], "spotSend");
+    assert_eq!(a["destination"], "0x2222222222222222222222222222222222222222");
+    assert_eq!(a["token"], "HYPE:0x7317beb7cceed72ef0b346074cc8e7ab");
+    let m = owner_hl_hype_to_evm_message("testnet", "0s3465557e026f471c0e84898f799c8032f356c77a", 1, 1_800_000_000, "v1.signer-prod.testnet", "0.5", 1_700_000_000_000).unwrap();
+    let d: serde_json::Value = serde_json::from_str(&describe_message(&m).unwrap()).unwrap();
+    assert_eq!(d["external"][0]["actions"][0]["args"]["request"]["payload_v2"]["Ecdsa"], "683a4d550e94a65fe756032b0b909d3f3270db5798f1d98037c17c10f070b5df");
+}
+
 #[test]
 fn uniswap_swap_and_aave_withdraw_decode() {
     let w = |h: &str| format!("{:0>64}", h.trim_start_matches("0x"));

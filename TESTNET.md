@@ -287,3 +287,9 @@ Each action below is one OutLayer run (the module signs inside the TEE), then th
 **Checking a run's quote:** `https://testnet-api.outlayer.ai/attestations/by-tx/<OutLayer run tx>`. Its report data commits to the module's sha256, the input and the output. Not fetched from this environment (its network doesn't allow that host).
 
 **What OutLayer's own docs say is still centralised:** the coordinator is closed source, and OutLayer holds single governance keys (measurement approval, contract upgrades). The extension's rules and caps on NEAR don't depend on any of that: a compromised TEE could only sign what the session already allows.
+
+## Extension owner keys (26 November 2026)
+
+- The extension v6 owner, `89cfee7d…10cc`, may only `pause` and `unpause` sessions. Its key was rotated on 9 November (devtool `rotate-key`, [`VAsZviNR…`](https://testnet.nearblocks.io/txns/VAsZviNRNcPp8sPoPAKw1HdcehkBrYvuTCPX5NucYJp)), and the new key was lost with the session's temporary machine. v6 keeps working; only its pause is out of reach.
+- The next extension version's owner is `c2c20770db4aeb2fc28084be997497395944f825f7a575e4a336230b8fb35a05`. Its key is made and kept by the owner on their own machine; deployments need only the account ID.
+- OutLayer runs now attach 0.02 NEAR for the run's output (refunded); without it a run ends `output_storage_unpaid` (SDK and devtool).

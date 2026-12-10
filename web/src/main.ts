@@ -103,6 +103,8 @@ const OTHER_CHAINS: OtherChain[] = [
 const TOKEN_BALANCES = [
   { chain: 84532, token: '0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f', symbol: 'USDC', decimals: 6 },
   { chain: 84532, token: '0x10f1a9d11cdf50041f3f8cb7191cbe2f31750acc', symbol: 'aUSDC', decimals: 6 },
+  // Wrapped ETH: what Uniswap pays out when an agent buys ETH.
+  { chain: 84532, token: '0x4200000000000000000000000000000000000006', symbol: 'WETH', decimals: 18 },
 ];
 
 
@@ -744,7 +746,7 @@ function menuButton(btnId: string, menuId: string) {
 
 /** Shows the view the URL's hash names (#/assets, #/chain-84532, …). */
 function route() {
-  const want = location.hash.replace(/^#\/?/, '') || 'home';
+  const want = location.hash.replace(/^#\/?/, '').replace(/\?.*$/, '') || 'home';
   const views = Array.from(document.querySelectorAll<HTMLElement>('.view'));
   const v = views.find((x) => x.dataset.view === want) ?? views.find((x) => x.dataset.view === 'home');
   views.forEach((x) => x.classList.toggle('on', x === v));
@@ -793,8 +795,16 @@ const HL_CARD = `<section class="card" id="hl-card" hidden>
       <div class="row between"><h2>Hyperliquid</h2><span class="pill">testnet</span></div>
       <div class="row between"><span>Spot USDC</span><b id="hl-spot">–</b></div>
       <div class="row between"><span>Perps (margin for agents)</span><b id="hl-perps">–</b></div>
-      <div class="row end"><button class="secondary small-btn" id="hl-move">Move to perps</button></div>
+      <div class="row end"><button class="secondary small-btn" id="hl-to-spot">Move to spot</button><button class="secondary small-btn" id="hl-move">Move to perps</button></div>
+      <hr>
+      <div class="row between"><span>HYPE on Hyperliquid</span><b id="hl-hype-core">–</b></div>
+      <div class="row between"><span>HYPE on HyperEVM</span><b id="hl-hype-evm">–</b></div>
+      <div class="row end"><button class="secondary small-btn" id="hl-hype-down">To HyperEVM</button><button class="secondary small-btn" id="hl-hype-up">To Hyperliquid</button></div>
+      <p class="small muted">HyperEVM and Hyperliquid share this address. Only HYPE moves between them here for now.</p>
     </section>`;
+
+/** HYPE's system address on HyperEVM (Hyperliquid's docs, "HyperCore <> HyperEVM transfers"). */
+const HYPE_SYSTEM = '0x2222222222222222222222222222222222222222';
 
 /** What each EVM chain holds, for the Send form. */
 type Held = { symbol: string; token: string; decimals: number; balance: string };
@@ -1267,28 +1277,128 @@ const HL_API = 'https://api.hyperliquid-testnet.xyz';
 const hlInfo = (type: string, user: string) => post(`${HL_API}/info`, { type, user });
 
 /** The account's Hyperliquid balances (same address as on every EVM
- *  chain), and moving USDC from spot to perps, where agents' orders draw
- *  margin. Money sent to the account on Hyperliquid lands in spot. */
+ *  chain), and moving USDC between spot and perps, where agents' orders
+ *  draw margin. Money sent to the account on Hyperliquid lands in spot.
+ *  An app can link here to ask for a move: #/chain-998?hl=perps&amount=40
+ *  (or hl=spot, or hl=hype-core / hl=hype-evm for HYPE to Hyperliquid or
+ *  to HyperEVM); the owner still reviews it and taps the passkey. */
 async function hlCard() {
   const addr = await evmAddress();
-  const [spot, perps] = await Promise.all([hlInfo('spotClearinghouseState', addr), hlInfo('clearinghouseState', addr)]);
+  const hyperEvm = EVM_CHAINS.find((x) => x.id === 998)!;
+  const [spot, perps, evmHype] = await Promise.all([
+    hlInfo('spotClearinghouseState', addr),
+    hlInfo('clearinghouseState', addr),
+    evmRpc(hyperEvm.rpc, 'eth_getBalance', [addr, 'latest']).catch(() => 0n),
+  ]);
   const usdc = spot.balances?.find((b: any) => b.coin === 'USDC');
+  const hype = spot.balances?.find((b: any) => b.coin === 'HYPE');
+  const coreHype = hype ? Number(hype.total) - Number(hype.hold) : 0;
   const spotTotal = usdc ? Number(usdc.total) - Number(usdc.hold) : 0;
   const card = document.getElementById('hl-card');
   if (!card) return;
-  if (!usdc && Number(perps.marginSummary?.accountValue ?? 0) === 0) return; // nothing on Hyperliquid
+  if (!usdc && !hype && evmHype === 0n && Number(perps.marginSummary?.accountValue ?? 0) === 0) return; // nothing on Hyperliquid
   card.hidden = false;
   document.getElementById('hl-spot')!.textContent = `${spotTotal.toFixed(2)} USDC`;
   document.getElementById('hl-perps')!.textContent = `${Number(perps.marginSummary?.accountValue ?? 0).toFixed(2)} USDC`;
+  const perpsFree = Number(perps.withdrawable ?? 0);
+  const readonly = document.body.classList.contains('readonly');
   const btn = document.getElementById('hl-move') as HTMLButtonElement;
-  btn.disabled = spotTotal <= 0 || document.body.classList.contains('readonly');
-  btn.onclick = () => {
+  const back = document.getElementById('hl-to-spot') as HTMLButtonElement;
+  btn.disabled = spotTotal <= 0 || readonly;
+  back.disabled = perpsFree <= 0 || readonly;
+  btn.onclick = () => openMove(true);
+  back.onclick = () => openMove(false);
+  document.getElementById('hl-hype-core')!.textContent = `${coreHype.toFixed(4)} HYPE`;
+  document.getElementById('hl-hype-evm')!.textContent = `${fmtUnits(BigInt(evmHype), 18)} HYPE`;
+  const down = document.getElementById('hl-hype-down') as HTMLButtonElement;
+  const up = document.getElementById('hl-hype-up') as HTMLButtonElement;
+  down.disabled = coreHype <= 0 || readonly;
+  up.disabled = BigInt(evmHype) === 0n || readonly;
+  down.onclick = () => hypeForm(false, coreHype);
+  up.onclick = () => hypeForm(true, Number(fmtUnits(BigInt(evmHype), 18)));
+  const ask = location.hash.match(/^#\/chain-998\?hl=(perps|spot|hype-core|hype-evm)(?:&amount=(\d+(?:\.\d+)?))?$/);
+  if (ask && !readonly) {
+    window.history.replaceState(null, '', '#/chain-998');
+    if (ask[1] === 'hype-core') hypeForm(true, Number(fmtUnits(BigInt(evmHype), 18)), ask[2]);
+    else if (ask[1] === 'hype-evm') hypeForm(false, coreHype, ask[2]);
+    else openMove(ask[1] === 'perps', ask[2]);
+  }
+  /** HYPE between HyperEVM and Hyperliquid (HyperCore). */
+  function hypeForm(toCore: boolean, have: number, preset?: string) {
     const m = document.getElementById('modal')!;
     m.innerHTML = `
       <div class="backdrop"><form class="card sheet" id="send">
-        <h2>Move to perps</h2>
-        <p class="small muted">Spot ${esc(spotTotal.toFixed(2))} USDC. Agents trade perps with this as margin, within the limits you gave them.</p>
-        <label>Amount (USDC) <input name="amount" required inputmode="decimal" value="${esc(String(Math.floor(spotTotal)))}"></label>
+        <h2>HYPE to ${toCore ? 'Hyperliquid' : 'HyperEVM'}</h2>
+        <p class="small muted">${toCore ? `On HyperEVM: ${esc(String(have))} HYPE. Keep a little for gas. It lands in your Hyperliquid spot balance.` : `On Hyperliquid: ${esc(have.toFixed(8).replace(/\.?0+$/, ''))} HYPE. It arrives as HyperEVM's native HYPE at this same address; Hyperliquid charges a small gas fee.`}</p>
+        <label>Amount (HYPE) <input name="amount" required inputmode="decimal" placeholder="0.0" value="${esc(preset ?? '')}"></label>
+        <div class="row end"><button type="button" class="secondary" id="cancel">Cancel</button><button class="primary">Review</button></div>
+        <div id="status" class="status"></div>
+      </form></div>`;
+    document.getElementById('cancel')!.onclick = () => (m.innerHTML = '');
+    (document.getElementById('send') as HTMLFormElement).onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        // HyperCore holds HYPE to 8 decimals; anything finer would be burned on the way.
+        const raw = String(new FormData(ev.target as HTMLFormElement).get('amount')).trim();
+        if (!/^\d+(\.\d{1,8})?$/.test(raw) || Number(raw) <= 0) throw new Error('Enter an amount with at most 8 decimals');
+        const amount = raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '').replace(/^0+(?=\d)/, '') : raw.replace(/^0+(?=\d)/, '');
+        if (toCore) {
+          status('Preparing…');
+          const wei = toUnits(amount, 18);
+          const [nonce, block, prio, gas] = await Promise.all([
+            evmRpc(hyperEvm.rpc, 'eth_getTransactionCount', [evmAddr, 'pending']),
+            fetch(hyperEvm.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['latest', false] }) }).then((r) => r.json()),
+            evmRpc(hyperEvm.rpc, 'eth_maxPriorityFeePerGas', []).catch(() => 1_000_000n),
+            evmRpc(hyperEvm.rpc, 'eth_estimateGas', [{ from: evmAddr, to: HYPE_SYSTEM, value: '0x' + BigInt(wei).toString(16), data: '0x' }]),
+          ]);
+          const maxFee = BigInt(block.result.baseFeePerGas) * 2n + prio;
+          const tx = core.evm_send_tx(998n, nonce, prio.toString(), maxFee.toString(), (gas * 12n) / 10n, '', HYPE_SYSTEM, wei);
+          const msg = core.owner_evm_sign_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, tx);
+          confirm(msg, {
+            tx,
+            after: async (out) => {
+              if (!out.mpc_signature) throw new Error('No signature came back');
+              const signed = JSON.parse(core.evm_signed_tx(tx, JSON.stringify(out.mpc_signature)));
+              if (signed.from.toLowerCase() !== evmAddr.toLowerCase()) throw new Error('The signature is not from this account');
+              const r = await fetch(hyperEvm.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [signed.raw] }) }).then((r) => r.json());
+              if (r.error) throw new Error(r.error.message);
+              return { title: 'Moved', note: `${esc(amount)} HYPE to Hyperliquid. It shows in spot within a few seconds.` };
+            },
+          });
+        } else {
+          const time = Date.now();
+          const msg = core.owner_hl_hype_to_evm_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, amount, BigInt(time));
+          confirm(msg, {
+            hlHypeToEvm: { amount, time },
+            after: async (out) => {
+              if (!out.mpc_signature) throw new Error('No signature came back');
+              const sig = out.mpc_signature as any;
+              const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+              let sv = BigInt('0x' + sig.s.scalar);
+              let v = sig.recovery_id;
+              if (sv > N / 2n) { sv = N - sv; v ^= 1; }
+              const signature = { r: '0x' + sig.big_r.affine_point.slice(2), s: '0x' + sv.toString(16).padStart(64, '0'), v: 27 + v };
+              const action = JSON.parse(core.hl_hype_to_evm_action(amount, BigInt(time)));
+              const r = await post(`${HL_API}/exchange`, { action, nonce: time, signature });
+              if (r.status !== 'ok') throw new Error(`Hyperliquid: ${typeof r.response === 'string' ? r.response : JSON.stringify(r)}`);
+              return { title: 'Moved', note: `${esc(amount)} HYPE to HyperEVM. It arrives within a few seconds.` };
+            },
+          });
+        }
+      } catch (e) {
+        status(String((e as Error).message ?? e), 'error');
+      }
+    };
+  }
+
+  function openMove(toPerp: boolean, preset?: string) {
+    const free = toPerp ? spotTotal : perpsFree;
+    const m = document.getElementById('modal')!;
+    m.innerHTML = `
+      <div class="backdrop"><form class="card sheet" id="send">
+        <h2>Move to ${toPerp ? 'perps' : 'spot'}</h2>
+        <p class="small muted">${toPerp ? `Spot ${esc(spotTotal.toFixed(2))} USDC. Agents trade perps with this as margin, within the limits you gave them.` : `Perps ${esc(perpsFree.toFixed(2))} USDC free (not held as margin by open positions).`}</p>
+        <label>Amount (USDC) <input name="amount" required inputmode="decimal" value="${esc(preset ?? String(Math.floor(free)))}"></label>
         <div class="row end"><button type="button" class="secondary" id="cancel">Cancel</button><button class="primary">Review</button></div>
         <div id="status" class="status"></div>
       </form></div>`;
@@ -1299,9 +1409,9 @@ async function hlCard() {
         // Hyperliquid's amount string: plain digits, no trailing zeros.
         const amount = String(Number(String(new FormData(ev.target as HTMLFormElement).get('amount')).trim()));
         const nonce = Date.now();
-        const msg = core.owner_hl_transfer_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, amount, true, BigInt(nonce));
+        const msg = core.owner_hl_transfer_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, amount, toPerp, BigInt(nonce));
         confirm(msg, {
-          hlTransfer: { amount, to_perp: true, nonce },
+          hlTransfer: { amount, to_perp: toPerp, nonce },
           after: async (out) => {
             if (!out.mpc_signature) throw new Error('No signature came back');
             const sig = out.mpc_signature as any;
@@ -1310,17 +1420,17 @@ async function hlCard() {
             let v = sig.recovery_id;
             if (sv > N / 2n) { sv = N - sv; v ^= 1; }
             const signature = { r: '0x' + sig.big_r.affine_point.slice(2), s: '0x' + sv.toString(16).padStart(64, '0'), v: 27 + v };
-            const action = JSON.parse(core.hl_transfer_action(amount, true, BigInt(nonce)));
+            const action = JSON.parse(core.hl_transfer_action(amount, toPerp, BigInt(nonce)));
             const r = await post(`${HL_API}/exchange`, { action, nonce, signature });
             if (r.status !== 'ok') throw new Error(`Hyperliquid: ${typeof r.response === 'string' ? r.response : JSON.stringify(r)}`);
-            return { title: 'Moved', note: `${esc(amount)} USDC to perps on Hyperliquid testnet.` };
+            return { title: 'Moved', note: `${esc(amount)} USDC to ${toPerp ? 'perps' : 'spot'} on Hyperliquid testnet.` };
           },
         });
       } catch (e) {
         status(String((e as Error).message ?? e), 'error');
       }
     };
-  };
+  }
 }
 
 type IntentsToken = { asset: string; symbol: string; chain: string; decimals: number; price: number };
@@ -1719,7 +1829,10 @@ function explainEvm(d: EvmDescribed): string {
     case 'aave_withdraw': return `Withdraw ${amount(d.chain_id, c.asset, c.amount)} from ${named(d.chain_id, c.pool)} to <span class="mono">${esc(c.to)}</span> ${on}`;
     case 'aave_repay': return `Repay ${amount(d.chain_id, c.asset, c.amount)} to ${named(d.chain_id, c.pool)} for <span class="mono">${esc(c.on_behalf_of)}</span> ${on}`;
     case 'uniswap_swap': return `Swap ${amount(d.chain_id, c.token_in, c.amount_in)} for at least ${amount(d.chain_id, c.token_out, c.min_out)} on ${named(d.chain_id, c.router)}, to <span class="mono">${esc(c.recipient)}</span> ${on}`;
-    case 'native_transfer': return `Send ${esc(d.value)} wei to <span class="mono">${esc(d.to)}</span> ${on}`;
+    case 'native_transfer':
+      // HYPE's system address: Hyperliquid credits the sender's own Hyperliquid spot balance.
+      if (d.chain_id === 998 && d.to.toLowerCase() === HYPE_SYSTEM) return `Move <b>${esc(fmtUnits(BigInt(d.value), 18))} HYPE</b> from HyperEVM to Hyperliquid (your own spot balance there)`;
+      return `Send ${esc(d.value)} wei to <span class="mono">${esc(d.to)}</span> ${on}`;
     default: return `<span class="error">Unrecognised call ${esc(c.selector)} to ${esc(c.contract)} ${on}</span>`;
   }
 }
@@ -2024,7 +2137,7 @@ const PROTOCOLS: Protocol[] = [
   { id: 'lido', name: 'Lido', chain: 'EVM', about: 'Stake ETH for stETH, wrap and unwrap wstETH, and withdraw back to ETH through the withdrawal queue.', access: (g) => evmAt(g, 'Lido'), caps: evmCaps('Lido') },
   { id: 'seaport', name: 'Seaport (OpenSea)', chain: 'EVM', about: 'List your NFTs for sale, never below the price floor you set, paid to you.', access: (g) => [...evmAt(g, 'Seaport'), ...(g.evm_nft_floor && g.evm_nft_floor !== '0' ? [`listings from ${esc(fmtUnits(BigInt(g.evm_nft_floor), 18))} in the chain's coin`] : [])], caps: (a, g) => a.startsWith('nft:evm:') || evmCaps('Seaport')(a, g) },
   { id: 'polymarket', name: 'Polymarket', chain: 'EVM', about: 'Prediction-market orders on Polygon, signed by your account: buys paid in USDC.e, sells within a daily limit.', access: (g) => evmAt(g, 'Polymarket'), caps: (a, g) => a === 'polymarket:sell' || evmCaps('Polymarket')(a, g) },
-  { id: 'hyperliquid', name: 'Hyperliquid', chain: 'Hyperliquid', about: 'Perps orders, cancels and leverage, on the markets and up to the leverage you allow.', access: (g) => (g.hl_markets ?? []).map((m: any) => `${esc(hlName(m.asset))} perps up to ${esc(m.max_leverage)}x`), caps: capsByPrefix('hyperliquid:') },
+  { id: 'hyperliquid', name: 'Hyperliquid', chain: 'Hyperliquid', about: 'Perps orders, cancels and leverage, on the markets and up to the leverage you allow.', access: (g) => (g.hl_markets ?? []).map((m: any) => `${esc(hlName(m.asset))} up to ${esc(m.max_leverage)}x`), caps: capsByPrefix('hyperliquid:') },
   { id: 'ref', name: 'Ref Finance', chain: 'NEAR', about: 'Token swaps on NEAR, only through the pools you allow.', access: (g) => nearAt(g, (v) => /ref-finance/.test(v.receiver_id) || String(v.method).startsWith('pool:')), caps: capsByPrefix('near', 'nep141:') },
   { id: 'rhea', name: 'Rhea Lending', chain: 'NEAR', about: 'Lending on NEAR (formerly Burrow). Borrowing counts against its own limit.', access: (g) => nearAt(g, (v) => /burrow/.test(v.receiver_id)), caps: capsByPrefix('near', 'nep141:', 'borrow:near:') },
   { id: 'nearx', name: 'Stader NearX', chain: 'NEAR', about: 'Liquid staking: stake NEAR for NearX, unstake and withdraw.', access: (g) => nearAt(g, (v) => /nearx/.test(v.receiver_id)), caps: capsByPrefix('near', 'nep141:') },
@@ -2087,7 +2200,7 @@ function grantRules(g: any, only?: string): [string, string][] {
     }
     if (p.id === 'payments' || !p.access(g).length) continue;
     if (p.id === 'hyperliquid') {
-      for (const m of g.hl_markets ?? []) rows.push([`Trade ${hlName(m.asset)} perps on Hyperliquid`, `≤ ${m.max_leverage}x`]);
+      for (const m of g.hl_markets ?? []) rows.push([`Trade ${hlName(m.asset)} on Hyperliquid`, `≤ ${m.max_leverage}x`]);
       continue;
     }
     if (p.id === 'phoenix-perps') {
@@ -2394,7 +2507,7 @@ type Described = {
 
 /** Plain words for a call, worked out from the decoded arguments. */
 function explain(receiver: string, a: Described['external'][0]['actions'][0], ctx: SignCtx = {}): string {
-  const { tx, solMessage, btcPlan, tronRaw, xrpTx, tonBoc, stellarTx, legacyPlan, adaPlan, hlTransfer } = ctx;
+  const { tx, solMessage, btcPlan, tronRaw, xrpTx, tonBoc, stellarTx, legacyPlan, adaPlan, hlTransfer, hlHypeToEvm } = ctx;
   if (a.kind === 'transfer') return `<b>Approve:</b> Send <b>${formatNear(a.amount_yocto!)} NEAR</b> to ${receiver.length > 32 ? copyable(receiver) : copyableName(receiver)} on NEAR`;
   if (a.kind !== 'function_call') return `<span class="error">Unrecognised action: ${esc(JSON.stringify(a))}</span>`;
   const ours = receiver === cfg.extension;
@@ -2521,6 +2634,12 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
       if (req?.path !== 'evm' || req.domain_id !== 0 || req.payload_v2?.Ecdsa !== h) throw new Error('The signature request does not match the transfer shown');
       return `<b>Approve:</b> Move <b>${esc(hlTransfer.amount)} USDC</b> from ${hlTransfer.to_perp ? 'spot to perps' : 'perps to spot'} on Hyperliquid testnet<div class="small muted">Within your own Hyperliquid account; nothing leaves it.</div>`;
     }
+    if (hlHypeToEvm) {
+      // HYPE from Hyperliquid to HyperEVM: a spotSend to HYPE's system address, fixed in core.
+      const h = core.hl_hype_to_evm_hash(hlHypeToEvm.amount, BigInt(hlHypeToEvm.time));
+      if (req?.path !== 'evm' || req.domain_id !== 0 || req.payload_v2?.Ecdsa !== h) throw new Error('The signature request does not match the transfer shown');
+      return `<b>Approve:</b> Move <b>${esc(hlHypeToEvm.amount)} HYPE</b> from Hyperliquid to HyperEVM (testnet)<div class="small muted">It arrives at this account's own HyperEVM address; nothing leaves the account.</div>`;
+    }
     if (!tx) return `<span class="error">A signature request with no transaction to show. Don't approve.</span>`;
     const d: EvmDescribed = JSON.parse(core.describe_evm_tx(tx));
     if (req?.path !== 'evm' || req?.payload_v2?.Ecdsa !== d.hash || req?.domain_id !== 0) {
@@ -2538,7 +2657,7 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
 
 /** What a Confirm sheet decodes alongside the message: the transaction each
  *  signature request must match. */
-type SignCtx = { tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: string; xrpTx?: string; tonBoc?: string; stellarTx?: string; legacyPlan?: string; adaPlan?: string; hlTransfer?: { amount: string; to_perp: boolean; nonce: number } };
+type SignCtx = { tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: string; xrpTx?: string; tonBoc?: string; stellarTx?: string; legacyPlan?: string; adaPlan?: string; hlTransfer?: { amount: string; to_perp: boolean; nonce: number }; hlHypeToEvm?: { amount: string; time: number } };
 
 /** What a passkey action did, for the success card: a word, a line, and
  *  each transaction it made with a link to that chain's explorer. */
