@@ -9,12 +9,18 @@ const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replac
 
 export type Passkey = { credentialId: string; publicKey: string };
 
-/** The one domain passkeys belong to. A passkey is bound to its RP ID
- *  forever, so the live page always uses near.marvii.xyz: opened anywhere
- *  else (a preview URL, a copy), browsers refuse to create or use one, and
- *  nobody ends up with a wallet tied to the wrong address. The dev server
- *  uses its own host (localhost); VITE_RP_ID overrides both. */
-export const RP_ID: string = (import.meta.env.VITE_RP_ID as string | undefined) ?? (import.meta.env.DEV ? location.hostname : 'near.marvii.xyz');
+/** Marvii's wallet sites. Each is its own passkey domain, with its own wallets. */
+const SITES = ['near.marvii.xyz', 'near.marvii.tech'];
+
+/** The domain passkeys belong to here. A passkey is bound to its RP ID
+ *  forever, so the live page uses the Marvii site it's opened on; opened
+ *  anywhere else (a preview URL, a copy), it uses near.marvii.xyz, browsers
+ *  refuse to create or use one, and nobody ends up with a wallet tied to the
+ *  wrong address. The dev server uses its own host (localhost); VITE_RP_ID
+ *  overrides all of this. */
+export const RP_ID: string =
+  (import.meta.env.VITE_RP_ID as string | undefined) ??
+  (import.meta.env.DEV || SITES.includes(location.hostname) ? location.hostname : SITES[0]);
 
 /** Whether this page may use passkeys here: on the RP ID or a subdomain of it. */
 export const onPasskeyDomain = () => location.hostname === RP_ID || location.hostname.endsWith('.' + RP_ID);

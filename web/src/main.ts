@@ -1667,7 +1667,7 @@ async function dashboard() {
       <section class="card">
         <h2>Connect an app</h2>
         <p class="muted small">Apps and agents ask for access with a permission link. Open it here and you'll see exactly what they ask for before your passkey approves anything.</p>
-        <form class="row" id="connect-paste"><input name="link" class="mono" placeholder="https://near.marvii.xyz/#/connect?r=…" required><button class="secondary">Open</button></form>
+        <form class="row" id="connect-paste"><input name="link" class="mono" placeholder="${esc(location.origin)}/#/connect?r=…" required><button class="secondary">Open</button></form>
         <details class="small"><summary>Building an agent?</summary>
           <p>Use <span class="mono">@replico-labs/marvii-sdk</span> (in <span class="mono">near/sdk</span>): make a session key inside Marvii's OutLayer module (TEE), send the owner a permission link, wait for their approval, then act. Every action is checked by Marvii's extension on NEAR before Chain Signatures sign it. This page approves only keys made inside that module; it checks the run on NEAR.</p>
           <p>Testing without the SDK? <button type="button" class="secondary small-btn" id="add">Add a key by hand</button></p>

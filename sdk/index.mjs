@@ -157,6 +157,28 @@ export function permissionLink({ publicKey, keyId, app, grant, days = 7, idleDay
 }
 
 /**
+ * The same request as a link to each of Marvii's wallet pages, for the owner
+ * to pick the one their wallet is on (each page has its own passkeys and
+ * wallets). Show them all, e.g. as one button each. A `returnUrl` gets
+ * `site=<xyz|tech>` added, so you learn which page the owner approved on and
+ * can send their later links there with `permissionLink({ page })`.
+ * Takes what `permissionLink` takes, except `page`.
+ *
+ * @returns {{ site: string, page: string, url: string }[]}
+ */
+export function permissionLinks({ page: _ignored, returnUrl, ...r }) {
+  return Object.entries(PAGES).map(([site, page]) => {
+    let ret = returnUrl;
+    if (returnUrl) {
+      const u = new URL(returnUrl);
+      u.searchParams.set('site', site);
+      ret = u.toString();
+    }
+    return { site, page, url: permissionLink({ ...r, returnUrl: ret, page }) };
+  });
+}
+
+/**
  * Waits until a wallet has granted `publicKey` (the page reports it to the
  * relayer, which checks the grant on-chain). Returns `{ wallet, key_id }`.
  */
