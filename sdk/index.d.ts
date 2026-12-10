@@ -1,3 +1,5 @@
+/** Marvii's wallet pages; each has its own passkeys and wallets. */
+export declare const PAGES: Readonly<{ xyz: string; tech: string }>;
 export declare const DEFAULTS: { page: string; relayer: string };
 
 export interface SessionKey { seed_hex: string; public_key_hex: string }

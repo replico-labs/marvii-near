@@ -14,7 +14,7 @@ owner ── opens the permission link ──▶ near.marvii.xyz ──▶ passk
 Node 18 or later. No dependencies for local keys. `near-api-js` is needed only if you use `OutLayerSigner` without your own `run` function.
 
 ```js
-import { OutLayerSigner, permissionLink, waitForApproval, MarviiAgent, nearCall } from '@replico-labs/marvii-sdk';
+import { OutLayerSigner, permissionLink, PAGES, waitForApproval, MarviiAgent, nearCall } from '@replico-labs/marvii-sdk';
 ```
 
 ## 1. A session key, inside OutLayer's TEE
@@ -49,10 +49,13 @@ const link = permissionLink({
     caps: [{ asset: 'near', daily: '50000000000000000000000' }],
   },
   returnUrl: 'https://example.com/connected',   // optional: the page sends the owner back with ?wallet=&key_id=
+  page: PAGES.xyz,    // optional: which wallet page (the default); see below
 });
 ```
 
-The owner opens the link on near.marvii.xyz. The page:
+**Two wallet pages:** `PAGES.xyz` (https://near.marvii.xyz, the default) and `PAGES.tech` (https://near.marvii.tech). A passkey belongs to the site it was made on, so each page has its own passkeys and its own wallets: the same person gets a different wallet on each. Send each owner to the page their wallet is on. If you don't know, offer both and remember which one they came back from (add it to `returnUrl`, e.g. `?site=tech`). Everything after the link (signing, approvals, `waitForApproval`, `waitForOwner`) goes through the relayer and works the same for both.
+
+The owner opens the link on the wallet page. The page:
 - fills in the wallet's own addresses (`{evm_self}`, `{sol_self}`, `{ton_self}`, `{tron_self}`, `{stellar_self}`, `{xrp_self}`, `{xrp_pk}`);
 - shows every permission in plain words on its Confirm screen, together with the app's name, marked as the app's own claim;
 - signs the grant with the owner's passkey.

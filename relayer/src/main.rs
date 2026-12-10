@@ -158,9 +158,13 @@ async fn main() -> Result<()> {
     if app.names.is_some() {
         tokio::spawn(forward_loop(app.clone()));
     }
-    let origin = env_or("MARVII_PAGE_ORIGIN", "http://localhost:5173");
+    // One page origin, or several separated by commas (each page has its own passkeys).
+    let origins = env_or("MARVII_PAGE_ORIGIN", "http://localhost:5173")
+        .split(',')
+        .map(|o| o.trim().parse::<HeaderValue>())
+        .collect::<Result<Vec<_>, _>>()?;
     let cors = CorsLayer::new()
-        .allow_origin(origin.parse::<HeaderValue>()?)
+        .allow_origin(origins)
         .allow_methods([axum::http::Method::GET, axum::http::Method::POST])
         .allow_headers([axum::http::header::CONTENT_TYPE]);
     let router = Router::new()

@@ -1,7 +1,7 @@
 // Marvii agent SDK: give an AI agent (or any program) a Marvii wallet.
 //
 // The agent holds only a session key. The wallet's owner approves what that
-// key may do with their passkey, on near.marvii.xyz, and Marvii's extension
+// key may do with their passkey, on a Marvii wallet page, and Marvii's extension
 // contract checks every action against that grant before NEAR's Chain
 // Signatures sign it. The agent never holds the wallet's keys.
 //
@@ -19,8 +19,17 @@
 
 import crypto from 'node:crypto';
 
+/**
+ * Marvii's wallet pages. Each has its own passkeys, so an owner's wallet lives
+ * on the page they created it on: send each owner's link to that page.
+ */
+export const PAGES = Object.freeze({
+  xyz: 'https://near.marvii.xyz',
+  tech: 'https://near.marvii.tech',
+});
+
 export const DEFAULTS = {
-  page: 'https://near.marvii.xyz',
+  page: PAGES.xyz,
   relayer: 'https://relayer.marvii.xyz',
 };
 const DOMAIN = 'marvii-session-v1';
