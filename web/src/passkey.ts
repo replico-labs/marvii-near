@@ -10,11 +10,11 @@ const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replac
 export type Passkey = { credentialId: string; publicKey: string };
 
 /** Marvii's wallet sites. Each is its own passkey domain, with its own wallets. */
-const SITES = ['near.marvii.xyz', 'near.marvii.tech'];
+const SITES = ['near.marvii.tech', 'near.marvii.xyz'];
 
 /** The domain passkeys belong to here. A passkey is bound to its RP ID
  *  forever, so the live page uses the Marvii site it's opened on; opened
- *  anywhere else (a preview URL, a copy), it uses near.marvii.xyz, browsers
+ *  anywhere else (a preview URL, a copy), it uses near.marvii.tech, browsers
  *  refuse to create or use one, and nobody ends up with a wallet tied to the
  *  wrong address. The dev server uses its own host (localhost); VITE_RP_ID
  *  overrides all of this. */

@@ -24,12 +24,12 @@ import crypto from 'node:crypto';
  * on the page they created it on: send each owner's link to that page.
  */
 export const PAGES = Object.freeze({
-  xyz: 'https://near.marvii.xyz',
   tech: 'https://near.marvii.tech',
+  xyz: 'https://near.marvii.xyz',
 });
 
 export const DEFAULTS = {
-  page: PAGES.xyz,
+  page: PAGES.tech,
   relayer: 'https://relayer.marvii.xyz',
 };
 const DOMAIN = 'marvii-session-v1';

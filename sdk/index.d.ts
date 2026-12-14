@@ -1,5 +1,5 @@
 /** Marvii's wallet pages; each has its own passkeys and wallets. */
-export declare const PAGES: Readonly<{ xyz: string; tech: string }>;
+export declare const PAGES: Readonly<{ tech: string; xyz: string }>;
 export declare const DEFAULTS: { page: string; relayer: string };
 
 export interface SessionKey { seed_hex: string; public_key_hex: string }
@@ -53,8 +53,8 @@ export declare function permissionLink(r: {
   keyProof?: { tx_hash: string; sender: string };
 }): string;
 
-/** The same request as a link to each wallet page (`PAGES`), for the owner to pick theirs. A `returnUrl` gets `site=<xyz|tech>`. */
-export declare function permissionLinks(r: Omit<Parameters<typeof permissionLink>[0], 'page'>): { site: 'xyz' | 'tech'; page: string; url: string }[];
+/** The same request as a link to each wallet page (`PAGES`), for the owner to pick theirs. A `returnUrl` gets `site=<tech|xyz>`. */
+export declare function permissionLinks(r: Omit<Parameters<typeof permissionLink>[0], 'page'>): { site: 'tech' | 'xyz'; page: string; url: string }[];
 
 /** Waits until a wallet has granted `publicKey`; the relayer checks it on-chain. */
 export declare function waitForApproval(o: { publicKey: string; relayer?: string; timeoutMs?: number; intervalMs?: number }): Promise<{ wallet: string; key_id: string; extension: string }>;

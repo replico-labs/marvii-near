@@ -136,7 +136,7 @@ To host the relayer, see `relayer/Dockerfile`. Build it from this directory: `do
 A Marvii agent never holds the account's keys: it signs requests with its own session key, and the extension on NEAR checks each one against the rules the owner granted. The SDK, `@replico-labs/marvii-sdk` in `sdk/`, does steps 1 to 4 below; its README has a quickstart.
 
 1. **Make the agent's key inside the TEE.** `new OutLayerSigner({ moduleUrl, moduleHash, operator })` asks Marvii's OutLayer module for the key; `signer.keyProof` is the OutLayer run that made it. The live page approves only keys made there.
-2. **Have the owner grant it.** `permissionLink({ publicKey, keyProof, keyId, app, grant })` gives a link to https://near.marvii.xyz. The owner opens it, sees exactly what the agent asks for (protocols, recipients, daily limits, expiry) and approves with the passkey; `waitForApproval` returns when they have. The grant attaches a small storage deposit (0.01 NEAR) from the account.
+2. **Have the owner grant it.** `permissionLink({ publicKey, keyProof, keyId, app, grant })` gives a link to https://near.marvii.tech (or https://near.marvii.xyz with `page: PAGES.xyz`; `permissionLinks` gives both). The owner opens it, sees exactly what the agent asks for (protocols, recipients, daily limits, expiry) and approves with the passkey; `waitForApproval` returns when they have. The grant attaches a small storage deposit (0.01 NEAR) from the account.
 3. **Build a request.** The agent signs this exact JSON text (the field order doesn't matter to the extension, but the signature covers the exact bytes sent):
    ```json
    {
@@ -203,7 +203,7 @@ The SDK has a builder for each (`evmTx`, `solTx`, `phoenixOrder`, …).
 - Known limits:
   - testnet only, unaudited
   - the relayer's list of requests awaiting approval lives in memory. Its spending limits (per account per day, per hour, new-wallet NEAR per day and per IP) are in memory too, so a restart resets them; it checks agents' signatures and nonces before paying gas
-  - passkeys belong to `near.marvii.xyz`: the live page refuses to create or use one anywhere else, so a wallet can't end up tied to a preview address. The dev server uses `localhost`; `VITE_RP_ID` overrides both
+  - passkeys belong to the Marvii site they were made on, `near.marvii.tech` or `near.marvii.xyz` (each has its own wallets): the live page refuses to create or use one anywhere else, so a wallet can't end up tied to a preview address. The dev server uses `localhost`; `VITE_RP_ID` overrides both
   - NEAR sent to a name waits on the name until forwarded (a plain transfer runs no code); the relayer forwards every 20 seconds
   - during the hackathon we keep a key to `marvii.testnet`. It can't touch existing names (they have no keys and their target is fixed), but it could redeploy the registry or create names directly; it's deleted before mainnet
   - caps count `approve` allowances; a venue that pulls funds another way would need its own amount rule

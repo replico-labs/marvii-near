@@ -6,7 +6,7 @@ The agent holds only a **session key**. The wallet's owner approves what that ke
 
 ```
 agent ── session key signs an action ──▶ relayer ──▶ extension (checks the grant) ──▶ Chain Signatures ──▶ any chain
-owner ── opens the permission link ──▶ near.marvii.xyz ──▶ passkey approves the grant
+owner ── opens the permission link ──▶ near.marvii.tech ──▶ passkey approves the grant
 ```
 
 ## Install
@@ -30,7 +30,7 @@ const publicKey = await signer.getPublicKey();   // also sets signer.keyProof
 
 **The wallet page approves only keys held this way.** The permission link carries `signer.keyProof`: the NEAR transaction of the OutLayer run that made the key. The page reads it on NEAR and checks that it ran Marvii's published module on `public_key` and returned this exact key. A link without it, or with a proof for another key, can't be approved.
 
-`LocalSigner` (a key in your own process, from `generateKey()`) is for tests against your own extension and page; near.marvii.xyz won't approve it.
+`LocalSigner` (a key in your own process, from `generateKey()`) is for tests against your own extension and page; the wallet pages won't approve it.
 
 ## 2. Ask the owner
 
@@ -49,13 +49,13 @@ const link = permissionLink({
     caps: [{ asset: 'near', daily: '50000000000000000000000' }],
   },
   returnUrl: 'https://example.com/connected',   // optional: the page sends the owner back with ?wallet=&key_id=
-  page: PAGES.xyz,    // optional: which wallet page (the default); see below
+  page: PAGES.tech,   // optional: which wallet page (the default); see below
 });
 ```
 
-**Two wallet pages:** `PAGES.xyz` (https://near.marvii.xyz) and `PAGES.tech` (https://near.marvii.tech). Owners can create a wallet on either. A passkey belongs to the site it was made on, so each page has its own passkeys and its own wallets: the same person gets a different wallet on each.
+**Two wallet pages:** `PAGES.tech` (https://near.marvii.tech, the default) and `PAGES.xyz` (https://near.marvii.xyz). Owners can create a wallet on either. A passkey belongs to the site it was made on, so each page has its own passkeys and its own wallets: the same person gets a different wallet on each.
 
-For a new owner, offer both: `permissionLinks()` takes the same fields (without `page`) and returns one link per page, `[{ site: 'xyz', page, url }, { site: 'tech', page, url }]`, to show as one button each. Its `returnUrl` gets `site=xyz` or `site=tech` added, so you learn which page the owner used; send their later links there with `permissionLink({ ..., page: PAGES[site] })`. `permissionLink()` without `page` goes to `PAGES.xyz`. Everything after the link (signing, approvals, `waitForApproval`, `waitForOwner`) goes through the relayer and works the same for both.
+For a new owner, offer both: `permissionLinks()` takes the same fields (without `page`) and returns one link per page, `[{ site: 'tech', page, url }, { site: 'xyz', page, url }]`, to show as one button each. Its `returnUrl` gets `site=tech` or `site=xyz` added, so you learn which page the owner used; send their later links there with `permissionLink({ ..., page: PAGES[site] })`. `permissionLink()` without `page` goes to `PAGES.tech`. Everything after the link (signing, approvals, `waitForApproval`, `waitForOwner`) goes through the relayer and works the same for both.
 
 The owner opens the link on the wallet page. The page:
 - fills in the wallet's own addresses (`{evm_self}`, `{sol_self}`, `{ton_self}`, `{tron_self}`, `{stellar_self}`, `{xrp_self}`, `{xrp_pk}`);
@@ -93,6 +93,6 @@ const r = await agent.execute(nearCall('wrap.testnet', 'near_deposit', {}, '1000
 ## Examples
 
 - `examples/tee-agent.mjs`: the key in OutLayer's TEE, a link, approval, one allowed action.
-- `examples/quickstart.mjs`: the same flow with a local key, for testing against your own page (near.marvii.xyz refuses local keys).
+- `examples/quickstart.mjs`: the same flow with a local key, for testing against your own page (the wallet pages refuse local keys).
 
 Both were run on NEAR testnet (see `TESTNET.md`).
