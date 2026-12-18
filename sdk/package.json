@@ -2,6 +2,22 @@
   "name": "@replico-labs/marvii-sdk",
   "version": "0.1.0",
   "description": "Give an AI agent a Marvii wallet: a session key, a passkey-approved permission link, and actions the Marvii extension checks on NEAR before Chain Signatures sign them.",
+  "keywords": [
+    "marvii",
+    "near",
+    "chain-signatures",
+    "passkey",
+    "wallet",
+    "ai-agent",
+    "session-keys",
+    "outlayer"
+  ],
+  "homepage": "https://github.com/replico-labs/marvii-near/tree/main/sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/replico-labs/marvii-near.git",
+    "directory": "sdk"
+  },
   "type": "module",
   "main": "index.mjs",
   "types": "index.d.ts",
@@ -30,5 +46,8 @@
   "license": "MIT",
   "devDependencies": {
     "near-api-js": "^5.1.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
