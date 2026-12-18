@@ -1,3 +1,4 @@
+import './browser';
 import qrcode from 'qrcode-generator';
 import { ICONS } from './icons';
 import '@fontsource-variable/geist';

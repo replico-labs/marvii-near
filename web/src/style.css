@@ -265,3 +265,8 @@ button.ghost { background: transparent; border: 0; color: var(--mv-ink2); height
 .lock-card p { margin: 0 0 6px; }
 .lock-card button { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .done-backdrop, .done-card, .done-check path { animation: none; stroke-dashoffset: 0; } }
+
+/* "Open in your browser" box, shown in apps' built-in browsers (browser.ts). */
+.open-browser { margin-bottom: 16px; }
+.open-browser p { margin: 0; }
+a.button { display: inline-block; font: inherit; border-radius: 10px; padding: 10px 16px; background: var(--mv-iris); color: #fff; text-decoration: none; }
