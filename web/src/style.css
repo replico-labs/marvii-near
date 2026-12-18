@@ -269,4 +269,10 @@ button.ghost { background: transparent; border: 0; color: var(--mv-ink2); height
 /* "Open in your browser" box, shown in apps' built-in browsers (browser.ts). */
 .open-browser { margin-bottom: 16px; }
 .open-browser p { margin: 0; }
-a.button { display: inline-block; font: inherit; border-radius: 10px; padding: 10px 16px; background: var(--mv-iris); color: #fff; text-decoration: none; }
+.open-browser .ob-small { font-size: 14px; }
+.ob-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 4px; }
+button.linkish { background: none; border: 0; padding: 0; color: var(--mv-iris); text-decoration: underline; font: inherit; cursor: pointer; }
+/* Points at the app's menu (top right) once it has blocked opening the browser. */
+.ob-arrow { position: fixed; top: 6px; right: 14px; font-size: 40px; line-height: 1; color: var(--mv-iris); pointer-events: none; animation: ob-nudge 1s ease-in-out infinite alternate; }
+@keyframes ob-nudge { from { transform: translate(0, 0); } to { transform: translate(4px, -4px); } }
+@media (prefers-reduced-motion: reduce) { .ob-arrow { animation: none; } }
