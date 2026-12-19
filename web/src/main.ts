@@ -119,6 +119,83 @@ const TOKENS: Record<string, { symbol: string; decimals: number }> = {
   '137:0x2791bca1f2de4661ed88a30c99a7a9449aa84174': { symbol: 'USDC.e', decimals: 6 },
   '8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': { symbol: 'USDC', decimals: 6 },
 };
+/** Tokens checked by hand, by `<chain>:<id>` (EVM chains by chain ID,
+ *  others by name). They show with a bundled logo and this symbol, whatever
+ *  the token calls itself. Every other token a chain reports is shown as it
+ *  names itself and marked Unverified: anyone can send any token. */
+const VERIFIED: Record<string, { symbol: string; icon: string }> = {
+  '84532:0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f': { symbol: 'USDC', icon: 'USDC' },
+  '84532:0x10f1a9d11cdf50041f3f8cb7191cbe2f31750acc': { symbol: 'aUSDC', icon: 'USDC' },
+  '84532:0x4200000000000000000000000000000000000006': { symbol: 'WETH', icon: 'ETH' },
+  'near:wrap.testnet': { symbol: 'wNEAR', icon: 'chain-near' },
+  // Tronscan lists it as Tether's official USDT on Nile.
+  'tron:TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf': { symbol: 'USDT', icon: 'USDT' },
+};
+/** A token as the relayer's `/tokens/{chain}/{address}` lists it. */
+type ListedToken = { id: string; symbol: string; name: string; decimals: number | null; raw: string | null; amount: string | null; logo: string | null; spam: boolean };
+/** Chains (besides EVM and NEAR) whose tokens the relayer lists. */
+const TOKEN_CHAINS = ['solana', 'tron', 'ton', 'stellar', 'xrp', 'cardano'];
+/** A token amount without trailing zeros, at most 6 decimals. */
+function tokenAmount(t: ListedToken): string {
+  if (t.raw == null) return (t.amount ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const d = t.decimals ?? 0;
+  const n = BigInt(t.raw);
+  const unit = 10n ** BigInt(d);
+  const frac = (n % unit).toString().padStart(d, '0').slice(0, 6).replace(/0+$/, '');
+  if (n / unit === 0n && !frac && n > 0n) return '<0.000001';
+  return `${n / unit}${frac ? '.' + frac : ''}`;
+}
+/** A coloured letter for tokens without a logo (the hue from the token's id). */
+function letterBadge(letter: string, seed: string): string {
+  let h = 0;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="coin small token-letter" style="--h:${h}" aria-hidden="true">${esc(letter.slice(0, 1).toUpperCase() || '?')}</span>`;
+}
+/** A token's logo: the bundled one for verified tokens; otherwise the one
+ *  the token publishes, through the relayer (or as an image data URI from
+ *  its on-chain metadata), never for tokens that look like spam. */
+function tokenIcon(t: ListedToken, label: string, v?: { icon: string }): string {
+  if (v && ICONS[v.icon]) return `<span class="coin small" aria-hidden="true">${ICONS[v.icon]}</span>`;
+  const src = t.spam || !t.logo ? '' : t.logo.startsWith('/logo/') ? RELAYER + t.logo : t.logo.startsWith('data:image/') ? t.logo : '';
+  const letter = v ? label : t.symbol || '?';
+  if (!src) return letterBadge(letter, t.id);
+  return `<img class="coin small token-logo" alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" data-letter="${esc(letter.slice(0, 1))}" data-seed="${esc(t.id)}">`;
+}
+/** The label a token gets: the verified symbol, its own, or its id. */
+const tokenLabel = (key: string, t: ListedToken) => VERIFIED[`${key}:${t.id}`]?.symbol ?? (t.symbol || short(t.id));
+function tokenRow(key: string, t: ListedToken): string {
+  const v = VERIFIED[`${key}:${t.id}`];
+  const label = tokenLabel(key, t);
+  const tag = v ? '' : ' <span class="tag" title="Anyone can send any token. Check what it is before you trust it.">Unverified</span>';
+  const title = t.name && t.name !== label ? ` title="${esc(t.name)}"` : '';
+  return `<div class="row between asset"><span class="chain-name"${title}>${tokenIcon(t, label, v)}${esc(label)}${tag}</span><span>${esc(tokenAmount(t))}</span></div>`;
+}
+/** Verified tokens first; tokens that look like spam folded away. */
+function tokenRows(key: string, list: ListedToken[]): string {
+  const ok = list.filter((t) => !t.spam).sort((a, b) => Number(!VERIFIED[`${key}:${a.id}`]) - Number(!VERIFIED[`${key}:${b.id}`]));
+  const spam = list.filter((t) => t.spam);
+  const hidden = spam.length
+    ? `<details class="small spam-tokens"><summary class="muted">${spam.length} hidden: ${spam.length === 1 ? 'looks' : 'look'} like spam</summary>${spam.map((t) => tokenRow(key, t)).join('')}</details>`
+    : '';
+  return ok.map((t) => tokenRow(key, t)).join('') + hidden;
+}
+async function listTokens(key: string, address: string): Promise<ListedToken[] | null> {
+  try {
+    const r = await relayer<{ indexed: boolean; tokens: ListedToken[] }>(`/tokens/${encodeURIComponent(key)}/${encodeURIComponent(address)}`);
+    return r.indexed ? r.tokens : null;
+  } catch {
+    return null;
+  }
+}
+// A logo that fails to load becomes its letter.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img instanceof HTMLImageElement && img.classList.contains('token-logo')) {
+    img.insertAdjacentHTML('afterend', letterBadge(img.dataset.letter ?? '?', img.dataset.seed ?? ''));
+    img.remove();
+  }
+}, true);
+
 /** Hyperliquid testnet perps by asset index (`meta` universe, checked
  *  9 November 2026). */
 const HL_MARKETS: Record<number, string> = { 0: 'SOL', 3: 'BTC', 4: 'ETH', 54: 'NEAR' };
@@ -320,6 +397,8 @@ async function fillNear() {
   setActions('chain-near', 'near');
   const icon = `<span class="coin small" aria-hidden="true">${ICONS['chain-near'] ?? ''}</span>`;
   d.querySelector('.assets')!.innerHTML = `<div class="row between asset"><span class="chain-name">${icon}NEAR</span><span>${esc(bal.split(' ')[0])}</span></div>` + rows + choose;
+  tokenSources['chain-near'] = { key: 'near', address: wallet };
+  showTokens('chain-near').catch(() => {});
   if (name) {
     // Deposits sent to the name wait there until forwarded; ask now rather
     // than wait for the relayer's next round.
@@ -711,6 +790,66 @@ function fillChain(id: string, address: string, native: string, assets: string[]
     `<div class="row between small addr-row"><span class="muted">Address</span><span>${copyable(address)}${link}</span></div>`;
 }
 
+/** Where each chain page's tokens come from: the relayer's key for the
+ *  chain, the address, and (EVM) the native coin for the Send list. */
+const tokenSources: Record<string, { key: string; address: string; native?: Held }> = {};
+
+/** Lists every token the address holds on the chain, under the native
+ *  coin, as soon as the chain's indexer reports it. Called when balances
+ *  load, again when the chain's page opens, and every 30 seconds while it's
+ *  open. On EVM chains it also refreshes what Send offers. */
+async function showTokens(id: string) {
+  const s = tokenSources[id];
+  if (!s) return;
+  const evmId = /^\d+$/.test(s.key) ? Number(s.key) : null;
+  const list = await listTokens(s.key, s.address);
+  const held: Held[] = s.native ? [s.native] : [];
+  let html = '';
+  if (list) {
+    html = tokenRows(s.key, list);
+    for (const t of list) {
+      if (t.spam || t.raw == null || t.decimals == null) continue;
+      const v = VERIFIED[`${s.key}:${t.id}`];
+      held.push({ symbol: v ? v.symbol : `${tokenLabel(s.key, t)} (unverified)`, token: t.id, decimals: t.decimals, balance: tokenAmount(t) });
+    }
+  } else if (evmId != null) {
+    // No token source for this chain: the tokens the page knows, read directly.
+    html = (await knownEvmTokens(evmId, s.address, held)).join('');
+  }
+  if (evmId != null) holdings[evmId] = held;
+  const box = document.querySelector(`#${id} .assets`);
+  if (!box) return;
+  let el = box.querySelector('.tok-rows');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tok-rows';
+    const first = box.querySelector('.asset');
+    if (first) first.after(el);
+    else box.prepend(el);
+  }
+  el.innerHTML = html;
+}
+setInterval(() => {
+  const v = document.querySelector<HTMLElement>('.view.on')?.dataset.view;
+  if (document.visibilityState === 'visible' && v && tokenSources[v]) showTokens(v).catch(() => {});
+}, 30000);
+
+/** Balances of the tokens the page knows on one EVM chain (TOKEN_BALANCES). */
+async function knownEvmTokens(chainId: number, addr: string, held: Held[]): Promise<string[]> {
+  const c = EVM_CHAINS.find((x) => x.id === chainId);
+  if (!c) return [];
+  const rows = await Promise.all(
+    TOKEN_BALANCES.filter((t) => t.chain === chainId).map(async (t) => {
+      const b = await tokenBalance(c.rpc, t.token, addr, t.decimals).catch(() => null);
+      if (!b || Number(b) <= 0) return '';
+      held.push({ symbol: t.symbol, token: t.token, decimals: t.decimals, balance: b });
+      const icon = t.symbol.endsWith('USDC') ? `<span class="coin small" aria-hidden="true">${ICONS.USDC}</span>` : '';
+      return `<div class="row between"><span class="chain-name">${icon}${esc(t.symbol)}</span><span>${esc(b)}</span></div>`;
+    }),
+  );
+  return rows.filter(Boolean);
+}
+
 // ---- Views: Home, Assets (a page per chain), Swap, Apps & agents ----
 
 const VIEW_TITLES: Record<string, string> = { home: 'Marvii', assets: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Apps & agents' };
@@ -753,7 +892,10 @@ function route() {
   views.forEach((x) => x.classList.toggle('on', x === v));
   const proto = PROTOCOLS.find((p) => `p-${p.id}` === v?.dataset.view);
   document.title = proto ? `${proto.name} · Marvii` : VIEW_TITLES[v?.dataset.view ?? ''] ? `${VIEW_TITLES[v!.dataset.view!]} · Marvii` : 'Marvii';
-  if (v?.dataset.view?.startsWith('chain-')) loadHistory(v.dataset.view).catch(() => {});
+  if (v?.dataset.view?.startsWith('chain-')) {
+    loadHistory(v.dataset.view).catch(() => {});
+    showTokens(v.dataset.view).catch(() => {});
+  }
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -1737,6 +1879,10 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
         if (c.id === 'cardano') ada = { address: addr, balance: bal, key: k };
         const canSend = ['solana', 'bitcoin', 'litecoin', 'tron', 'xrp', 'ton', 'stellar', 'cardano', ...Object.keys(LEGACY_SEND)].includes(c.id);
         fillChain(`chain-${c.id}`, addr, `${bal} ${c.sym}`, [], explorer, canSend ? c.id : undefined);
+        if (TOKEN_CHAINS.includes(c.id)) {
+          tokenSources[`chain-${c.id}`] = { key: c.id, address: addr };
+          showTokens(`chain-${c.id}`).catch(() => {});
+        }
       })
       .catch(() => fillChain(`chain-${c.id}`, '', `– ${c.sym}`, []));
   }
@@ -1746,21 +1892,13 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
       for (const c of EVM_CHAINS) {
         evmBalance(c.rpc, addr, c.sym)
           .catch(() => `– ${c.sym}`)
-          .then(async (native) => {
+          .then((native) => {
             // Only assets actually held show up in the dropdown.
-            const held: Held[] = [];
-            if (!native.startsWith('–')) held.push({ symbol: c.sym, token: '', decimals: 18, balance: native.split(' ')[0] });
-            const rows = await Promise.all(
-              TOKEN_BALANCES.filter((t) => t.chain === c.id).map(async (t) => {
-                const b = await tokenBalance(c.rpc, t.token, addr, t.decimals).catch(() => null);
-                if (!b || Number(b) <= 0) return '';
-                held.push({ symbol: t.symbol, token: t.token, decimals: t.decimals, balance: b });
-                const icon = t.symbol.endsWith('USDC') ? `<span class="coin small" aria-hidden="true">${ICONS.USDC}</span>` : '';
-                return `<div class="row between"><span class="chain-name">${icon}${esc(t.symbol)}</span><span>${esc(b)}</span></div>`;
-              }),
-            );
-            holdings[c.id] = held;
-            fillChain(`chain-${c.id}`, addr, native, rows.filter(Boolean), c.explorer ? c.explorer + addr : undefined, c.id);
+            const coin: Held | undefined = native.startsWith('–') ? undefined : { symbol: c.sym, token: '', decimals: 18, balance: native.split(' ')[0] };
+            holdings[c.id] = coin ? [coin] : [];
+            fillChain(`chain-${c.id}`, addr, native, [], c.explorer ? c.explorer + addr : undefined, c.id);
+            tokenSources[`chain-${c.id}`] = { key: String(c.id), address: addr, native: coin };
+            showTokens(`chain-${c.id}`).catch(() => {});
           });
       }
     })

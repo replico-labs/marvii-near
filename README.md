@@ -29,6 +29,8 @@ Testnet only (top-ups through NEAR Intents use real mainnet funds). The contract
 
 These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026), or, for protocols that exist only on mainnet (Jupiter, Phoenix, Polymarket), on a local fork of mainnet: Aave (supply, borrow, repay, withdraw), Uniswap and Seaport on Base Sepolia; Lido on Hoodi; Hyperliquid testnet; Jito, Kamino and Tensor on Solana devnet; Ref, Rhea Lending, NearX, rNEAR, Meta Pool and LiNEAR on NEAR; SunSwap, JustLend, sTRX and NFTs on TRON (Nile); EVAA and tsTON on TON; the order book, AMM and NFTs on the XRP Ledger; the order book, AMM and Blend on Stellar; Bitcoin, Zcash and Cardano payments; Phoenix perps from an agent whose key is in a TEE; and the refusals for each. A summary table, transaction hashes and explorer links are in [TESTNET.md](TESTNET.md).
 
+Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in [NEXT.md](NEXT.md).
+
 ## How it works
 
 ```
@@ -69,7 +71,7 @@ These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026), or, 
   - Apps & agents: a dropdown of protocols by chain; each protocol's page lists the agents that can use it, what they may do there and their daily limits, with Revoke. Access comes from permission links (pasted here or opened directly); a form to add a key by hand stays under "Building an agent?" for testing
   - Confirm, which decodes exactly what the passkey signs
   - approvals, the queue, and a one-tap move to a newer extension
-- **`sdk/`** is `@replico-labs/marvii-sdk`: an agent's key in OutLayer's TEE, permission links, and a builder for every action type.
+- **`sdk/`** is [`@replico-labs/marvii-sdk`](https://www.npmjs.com/package/@replico-labs/marvii-sdk) on npm: an agent's key in OutLayer's TEE, permission links, and a builder for every action type.
 - **`agent/`** holds demo agents. Each holds only a session key and checks every signature against the account's address before broadcasting: `agent.mjs` (Aave, Uniswap and payments on Base Sepolia, Hyperliquid testnet), `eth.mjs` (Lido, Seaport), `near.mjs` (Ref, Rhea, NearX), `solana.mjs`, `tron.mjs`, `ton.mjs`, `xrpl.mjs`, `stellar.mjs`, `intents.mjs` (top-ups), and on mainnet forks `jupiter.mjs`, `phoenix.mjs`, `phoenix-perps.mjs` and `polymarket.mjs`.
   - **`agent/outlayer/`** holds the agent's key in OutLayer's TEE. A Rust module (wasm32-wasip2, 171 KB) declares one ed25519 key bound to its own build (`bind: "wasm"`). OutLayer derives the key inside the enclave and signs only through host calls, so the module never sees it. The module builds the agent's message itself, for the action types the extension knows (Hyperliquid, EVM, Solana and Phoenix perps orders, the other chains, Seaport, Polymarket, Intents top-ups), with the deadline taken from the NEAR block's time; it never signs bytes it is handed. Each run is a NEAR transaction to `outlayer.testnet`, and `testnet-api.outlayer.ai/attestations/by-tx/<tx>` returns its TDX quote. `agent.mjs` holds no key: it asks the module to sign, then sends to the relayer and Hyperliquid.
 - **`names/`** and **`forwarder/`** give each account a name, e.g. `alice.marvii.testnet`. NEAR wallet apps and exchanges don't yet accept `0s…` accounts (NEP-616) as recipients; a name works everywhere.
@@ -133,7 +135,11 @@ To host the relayer, see `relayer/Dockerfile`. Build it from this directory: `do
 
 ## Connect your own agent
 
-A Marvii agent never holds the account's keys: it signs requests with its own session key, and the extension on NEAR checks each one against the rules the owner granted. The SDK, `@replico-labs/marvii-sdk` in `sdk/`, does steps 1 to 4 below; its README has a quickstart.
+A Marvii agent never holds the account's keys: it signs requests with its own session key, and the extension on NEAR checks each one against the rules the owner granted. The SDK, `@replico-labs/marvii-sdk` in `sdk/`, does steps 1 to 4 below; its README has a quickstart. Install it from npm:
+
+```sh
+npm install @replico-labs/marvii-sdk
+```
 
 1. **Make the agent's key inside the TEE.** `new OutLayerSigner({ moduleUrl, moduleHash, operator })` asks Marvii's OutLayer module for the key; `signer.keyProof` is the OutLayer run that made it. The live page approves only keys made there.
 2. **Have the owner grant it.** `permissionLink({ publicKey, keyProof, keyId, app, grant })` gives a link to https://near.marvii.tech (or https://near.marvii.xyz with `page: PAGES.xyz`; `permissionLinks` gives both). The owner opens it, sees exactly what the agent asks for (protocols, recipients, daily limits, expiry) and approves with the passkey; `waitForApproval` returns when they have. The grant attaches a small storage deposit (0.01 NEAR) from the account.
@@ -184,6 +190,29 @@ The SDK has a builder for each (`evmTx`, `solTx`, `phoenixOrder`, …).
 **The TEE module.** `agent/outlayer/` is the module that holds agents' keys inside OutLayer's Intel TDX enclave. To publish a new build: `cargo build --release --target wasm32-wasip2`, then devtool's `outlayer-upload` and `outlayer-run`, and add its hash to the page's `TEE_MODULES`. The runs on testnet are in [TESTNET.md](TESTNET.md).
 
 **Limits on the hosted relayer.** It checks the signature and nonce before paying gas, and relays at most 50 transactions per account per day. For more, run your own relayer (above).
+
+## Tokens on each chain
+
+Each chain's page lists every token the account holds there, as the chain's indexer reports it once confirmed. The list refreshes when the page opens and every 30 seconds while it's open. The relayer gathers the lists (`GET /tokens/{chain}/{address}`, `relayer/src/tokens.rs`):
+
+| Chain | Source | Logo |
+|---|---|---|
+| Base, Ethereum, Arbitrum, Optimism (testnets) | Blockscout | Blockscout's icon |
+| Avalanche (Fuji) | Routescan's token transfers, then each balance read on-chain | none |
+| Polygon (Amoy), Monad, BNB Chain (testnets) | Etherscan V2's token transfers, then each balance read on-chain; needs `MARVII_ETHERSCAN_KEY` on the relayer (Polygon and Monad are on Etherscan's free tier, BNB Chain only on a paid plan) | none |
+| NEAR | NearBlocks | the token's on-chain `ft_metadata` icon |
+| Solana | the RPC (SPL Token and Token-2022) | Token-2022 or Metaplex metadata, then its JSON's `image` |
+| TRON | TronGrid (TRC-20, TRC-10) | Tronscan |
+| TON | TON Center v3 | the jetton's metadata |
+| Stellar | Horizon | the issuer's `stellar.toml` |
+| XRP Ledger | `account_lines` | none |
+| Cardano | Koios | the Cardano token registry |
+
+- **Logos go through the relayer** (`GET /logo/{id}`), so a token's own servers never see who looks at it. The relayer fetches only https on public addresses, at most 300 kB, and serves only real PNG, JPEG, GIF, WebP or SVG with a sandbox policy. The page shows them with `<img>`, where SVG scripts never run.
+- **Anyone can send any token to any address.** Tokens the page has checked (`VERIFIED` in `web/src/main.ts`) show a bundled logo and their real symbol. Every other token shows as it names itself, marked **Unverified**. Tokens whose source flags them, or whose names read like ads (links, "claim", "airdrop"), are folded away as spam and show no logo.
+- **On EVM chains, Send offers every listed token** except spam. Confirm decodes the transfer; for a token the page doesn't know it shows raw units and the token's address.
+- **Transfer-based lists** (Avalanche, Polygon, Monad, BNB Chain) come from the address's most recent 1,000 token transfers; a token last received before those is missed.
+- **Not covered yet:** HyperEVM has no token source we've checked. Without `MARVII_ETHERSCAN_KEY`, Polygon, Monad and BNB Chain show only the tokens the page knows (`TOKEN_BALANCES`). `MARVII_BLOCKSCOUT_<chain id>` or `MARVII_ETHERSCAN_API_<chain id>` adds a source for any EVM chain. Hyperliquid spot balances and the payment-only chains (Bitcoin, Litecoin and the rest) have no token list.
 
 ## Security model
 

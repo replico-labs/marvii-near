@@ -22,6 +22,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 webpki-roots = "1"
 sha2 = "0.10"
+base64 = "0.22"
 marvii-near-core = { path = "../core" }
 
 # Pinned to the near/intents commit we built and read (32cd1f9, 4 November 2026).

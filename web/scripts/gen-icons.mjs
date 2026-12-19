@@ -10,7 +10,7 @@ const pick = {
   'chain-998': 'networks/branded/hyper-evm', 'chain-bitcoin': 'networks/branded/bitcoin', 'chain-solana': 'networks/branded/solana',
   'chain-tron': 'networks/branded/tron', 'chain-xrp': 'networks/branded/xrp', 'chain-cardano': 'networks/branded/cardano',
   'chain-litecoin': 'networks/branded/litecoin', 'chain-dogecoin': 'tokens/branded/DOGE', 'chain-bitcoin-cash': 'tokens/branded/BCH',
-  'chain-zcash': 'tokens/branded/ZEC', USDC: 'tokens/branded/USDC',
+  'chain-zcash': 'tokens/branded/ZEC', USDC: 'tokens/branded/USDC', USDT: 'tokens/branded/USDT', ETH: 'tokens/branded/ETH',
 };
 let src =
   '// Chain and token logos from @web3icons/core 4.0.40 (MIT License,\n' +

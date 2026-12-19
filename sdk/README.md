@@ -11,7 +11,11 @@ owner ── opens the permission link ──▶ near.marvii.tech ──▶ pass
 
 ## Install
 
-Node 18 or later. No dependencies for local keys. `near-api-js` is needed only if you use `OutLayerSigner` without your own `run` function.
+```sh
+npm install @replico-labs/marvii-sdk
+```
+
+[On npm](https://www.npmjs.com/package/@replico-labs/marvii-sdk). Node 18 or later. No dependencies for local keys. `near-api-js` is needed only if you use `OutLayerSigner` without your own `run` function.
 
 ```js
 import { OutLayerSigner, permissionLink, permissionLinks, PAGES, waitForApproval, MarviiAgent, nearCall } from '@replico-labs/marvii-sdk';

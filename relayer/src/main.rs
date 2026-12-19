@@ -20,6 +20,13 @@
 //! - `MARVII_NAMES_REGISTRY` (e.g. `marvii.testnet`; locally, `names.json`'s
 //!   account): the name registry. The relayer forwards NEAR that lands on a
 //!   name to its wallet, paying the gas. It holds no key for the registry.
+//! - Token lists (`tokens.rs`): optional `MARVII_BLOCKSCOUT_<chain id>`,
+//!   `MARVII_NEARBLOCKS`, `MARVII_SOLANA_RPC`, `MARVII_TRONGRID`,
+//!   `MARVII_TRONSCAN_API`, `MARVII_TONCENTER_V3`, `MARVII_HORIZON`,
+//!   `MARVII_XRPL`, `MARVII_KOIOS`, `MARVII_ETHERSCAN_API_<chain id>`,
+//!   `MARVII_EVM_RPC_<chain id>` replace the testnet defaults.
+//!   `MARVII_ETHERSCAN_KEY` (a secret, never printed) turns on Polygon,
+//!   Monad and BNB Chain token lists.
 //! - Spending limits (`limits.rs`): `MARVII_LIMIT_WALLET_DAY`,
 //!   `MARVII_LIMIT_HOUR`, `MARVII_FUND_DAY`, `MARVII_FUND_RESERVE_NEAR`.
 
@@ -41,6 +48,7 @@ use tower_http::cors::CorsLayer;
 
 mod chains;
 mod limits;
+mod tokens;
 
 fn env_or(k: &str, d: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| d.to_string())
@@ -183,6 +191,8 @@ async fn main() -> Result<()> {
         .route("/chain/{chain}/balance/{address}", get(chains::balance))
         .route("/chain/{chain}/info", get(chains::info))
         .route("/chain/{chain}/tx", post(chains::broadcast))
+        .route("/tokens/{chain}/{address}", get(tokens::tokens))
+        .route("/logo/{id}", get(tokens::logo))
         .route("/intents/tokens", get(chains::intents_tokens))
         .route("/intents/quote", post(chains::intents_quote))
         .route("/intents/deposit-quote", post(chains::intents_deposit_quote))
