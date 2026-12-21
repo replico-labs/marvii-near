@@ -391,6 +391,7 @@ async function fillNear() {
   deposits['chain-near'] = { address: wallet, name: name ?? undefined, explorer: `https://testnet.nearblocks.io/address/${wallet}` };
   const an = document.getElementById('acct-name');
   if (an) an.innerHTML = name ? copyableName(name) : copyable(wallet);
+  noteHolding('chain-near', bal);
   const tb = document.querySelector('#tile-chain-near .bal');
   if (tb) tb.textContent = bal;
   nearBalance = a ? a.amount : '0';
@@ -717,6 +718,7 @@ const ARROW_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M
 const ARROW_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** Send and Receive, at the top of a chain's page. */
 function setActions(id: string, sendChain?: number | string) {
+  sendKeys[id] = sendChain;
   const el = document.querySelector(`#${id} .acts`);
   if (!el) return;
   const send = sendChain !== undefined
@@ -750,6 +752,106 @@ function depositSheet(id: string) {
   document.getElementById('cancel')!.onclick = () => (document.getElementById('modal')!.innerHTML = '');
 }
 
+// ---- Assets home: the account, a headline, quick actions, and every chain as a row ----
+
+const Q_ICONS = {
+  add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  receive: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>',
+  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>',
+};
+let chainList: [string, string][] = [];
+/** What each chain's row shows: the native amount and symbol, once loaded. */
+const natives: Record<string, { amount: number; sym: string; text: string }> = {};
+/** How Send starts on each chain (undefined: Send isn't built there yet). */
+const sendKeys: Record<string, number | string | undefined> = {};
+/** Mainnet USD prices by symbol, from NEAR Intents' token list. Used on mainnet only. */
+const prices: Record<string, number> = {};
+
+function loadPrices() {
+  if (cfg.chain_id !== 'mainnet') return;
+  get(`${RELAYER}/intents/tokens`)
+    .then((t: IntentsToken[]) => {
+      for (const x of t) if (x.price && !(x.symbol.toUpperCase() in prices)) prices[x.symbol.toUpperCase()] = x.price;
+      if (prices.WNEAR && !prices.NEAR) prices.NEAR = prices.WNEAR;
+      renderAssets();
+    })
+    .catch(() => {});
+}
+
+function noteHolding(id: string, native: string) {
+  const [amt, ...sym] = native.trim().split(' ');
+  natives[id] = { amount: Number(amt), sym: sym.join(' '), text: native };
+  renderAssets();
+}
+
+const usdOf = (id: string) => {
+  const h = natives[id];
+  const p = h ? prices[h.sym.toUpperCase()] : undefined;
+  return h && p && Number.isFinite(h.amount) ? h.amount * p : undefined;
+};
+const fmtUsd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function assetRow(id: string, name: string) {
+  const h = natives[id];
+  const icon = ICONS[id] ? `<span class="coin" aria-hidden="true">${ICONS[id]}</span>` : `<span class="coin token-letter" aria-hidden="true">${esc(name[0])}</span>`;
+  const usd = usdOf(id);
+  const right = h ? (usd !== undefined ? `<b>${fmtUsd(usd)}</b>` : `<b>${esc(h.text)}</b>`) : '<span class="muted">…</span>';
+  const sub = h && usd !== undefined ? esc(h.text) : cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet';
+  return `<a class="asset-row" href="#/${id}">${icon}<span class="grow"><b>${esc(name)}</b><span class="small muted">${sub}</span></span><span class="right">${right}</span></a>`;
+}
+
+function renderAssets() {
+  const box = document.getElementById('asset-list');
+  if (!box || !chainList.length) return;
+  const funded = (id: string) => !!natives[id] && natives[id].amount > 0;
+  const held = chainList.filter(([id]) => funded(id));
+  const others = chainList.filter(([id]) => !funded(id));
+  held.sort((a, b) => (usdOf(b[0]) ?? 0) - (usdOf(a[0]) ?? 0));
+  const loading = others.filter(([id]) => !natives[id]).length;
+  const open = (box.querySelector('details') as HTMLDetailsElement | null)?.open ? ' open' : '';
+  box.innerHTML =
+    (held.length ? held.map(([id, n]) => assetRow(id, n)).join('') : `<p class="muted small">${loading ? 'Loading balances…' : 'Nothing here yet. Add funds to get started.'}</p>`) +
+    (others.length ? `<details class="empty-chains"${open}><summary class="small muted">${others.length} more chain${others.length === 1 ? '' : 's'}${loading ? ` · ${loading} loading` : ' with nothing yet'}</summary>${others.map(([id, n]) => assetRow(id, n)).join('')}</details>` : '');
+  if (cfg.chain_id === 'mainnet') {
+    const vals = chainList.map(([id]) => usdOf(id)).filter((v): v is number => v !== undefined);
+    const num = document.getElementById('hero-num');
+    if (num) num.textContent = fmtUsd(vals.reduce((a, b) => a + b, 0));
+    const sub = document.getElementById('hero-sub');
+    const missing = held.filter(([id]) => usdOf(id) === undefined).length;
+    if (sub) sub.textContent = missing ? `Plus ${missing} chain${missing === 1 ? '' : 's'} without a price` : '';
+  }
+}
+
+/** Add funds, Receive and Send start by asking how, or on which chain. */
+function pickSheet(kind: 'add' | 'receive' | 'send') {
+  const modal = document.getElementById('modal')!;
+  const close = '<div class="row end"><button class="secondary" id="cancel">Close</button></div>';
+  if (kind === 'add') {
+    modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet">
+      <h2>Add funds</h2>
+      <button type="button" class="pick-row" data-pick="receive"><b>From another wallet or an exchange</b><span class="small muted">Show your address or QR code on any chain</span></button>
+      <a class="pick-row" href="#/topup"><b>Top up another chain</b><span class="small muted">Move funds you already hold to another chain</span></a>
+      <a class="pick-row" href="#/swap"><b>Swap</b><span class="small muted">Change one token for another</span></a>
+      ${close}</div></div>`;
+  } else {
+    const rows = chainList.map(([id, n]) => {
+      const h = natives[id];
+      const can = kind === 'receive' ? !!deposits[id]?.address : sendKeys[id] !== undefined;
+      const attr = kind === 'receive' ? `data-deposit="${id}"` : `data-send="${esc(String(sendKeys[id]))}"`;
+      const icon = ICONS[id] ? `<span class="coin small" aria-hidden="true">${ICONS[id]}</span>` : '';
+      const note = can ? esc(h?.text ?? '') : kind === 'send' && h ? 'Not yet' : 'Loading…';
+      return `<button type="button" class="pick-chain" ${can ? attr : 'disabled'}>${icon}<span class="grow">${esc(n)}</span><span class="small muted">${note}</span></button>`;
+    });
+    modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet">
+      <h2>${kind === 'receive' ? 'Receive on which chain?' : 'Send from which chain?'}</h2>
+      <div class="pick-list">${rows.join('')}</div>
+      ${close}</div></div>`;
+  }
+  document.getElementById('cancel')!.onclick = () => (modal.innerHTML = '');
+  modal.querySelectorAll('a.pick-row').forEach((a) => a.addEventListener('click', () => (modal.innerHTML = '')));
+}
+
 /** A chain's tile on the Assets page. */
 function chainTile(id: string, name: string) {
   const icon = ICONS[id] ? `<span class="coin" aria-hidden="true">${ICONS[id]}</span>` : '';
@@ -778,6 +880,7 @@ function fillChain(id: string, address: string, native: string, assets: string[]
   const d = document.getElementById(id);
   if (!d) return;
   d.querySelector('.bal')!.textContent = native;
+  noteHolding(id, native);
   const tile = document.querySelector(`#tile-${id} .bal`);
   if (tile) tile.textContent = native;
   const link = explorer ? ` <a class="small" target="_blank" rel="noopener" href="${esc(explorer)}">Explorer</a>` : '';
@@ -1729,48 +1832,72 @@ async function followTopup(depositAddress: string) {
 
 async function dashboard() {
   const all: [string, string][] = [['chain-near', 'NEAR'], ...EVM_CHAINS.map((c) => [`chain-${c.id}`, c.name] as [string, string]), ...OTHER_CHAINS.map((c) => [`chain-${c.id}`, c.name] as [string, string])];
+  chainList = all;
+  loadPrices();
   render(`
     <div id="status" class="status notice"></div>
     <section class="view" data-view="home">
-      <div class="card account-card">
-        <div class="small muted">Your account · ${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</div>
-        <div class="acct-name" id="acct-name">${esc(short(wallet))}</div>
-        <div class="small muted">One passkey, ${all.length} chains.</div>
+      <div class="home-top">
+        <div class="acct-pill"><span class="avatar" aria-hidden="true">M</span><span class="acct-text"><span class="acct-name" id="acct-name">${esc(short(wallet))}</span><span class="small muted">Passkey account</span></span></div>
       </div>
-      <div class="row between"><h2>Your chains</h2><span class="pill">${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</span></div>
-      <div class="chain-grid">${all.map(([id, n]) => chainTile(id, n)).join('')}</div>
+      <section class="hero-bal">
+        <div class="eyebrow">All chains · ${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</div>
+        <div class="hero-num" id="hero-num">${cfg.chain_id === 'mainnet' ? '…' : `${all.length} chains`}</div>
+        <div class="small muted" id="hero-sub">${cfg.chain_id === 'mainnet' ? '' : 'Test coins have no value'}</div>
+      </section>
+      <nav class="quick" aria-label="Actions">
+        <button type="button" class="quick-btn primary-q" data-pick="add">${Q_ICONS.add}<span>Add funds</span></button>
+        <button type="button" class="quick-btn" data-pick="receive">${Q_ICONS.receive}<span>Receive</span></button>
+        <button type="button" class="quick-btn" data-pick="send">${Q_ICONS.send}<span>Send</span></button>
+        <a class="quick-btn" href="#/swap">${Q_ICONS.swap}<span>Swap</span></a>
+      </nav>
       <a class="card alert" id="pending-alert" href="#/agents" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
       <section class="card" id="move-card" hidden>
         <h2>Update available</h2>
         <p class="small">A newer Marvii extension gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
         <div class="row end"><button class="primary" id="move">Update with passkey</button></div>
       </section>
+      <h2 class="list-head">Your assets</h2>
+      <section class="card asset-list" id="asset-list"><p class="muted small">Loading…</p></section>
     </section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
     <section class="view" data-view="swap">
-      <a class="card link-card" href="#/topup"><b>Top up another chain</b><span class="small muted">Move your own funds to your address on another chain</span></a>
-      <section class="card" id="swap-card">
-        <div class="row between"><h1>Swap</h1><span class="pill">NEAR Intents · mainnet quote</span></div>
-        <form id="swap" class="stack">
-          <div class="row"><label class="grow">From <select name="from"></select></label><label class="grow">To <select name="to"></select></label></div>
-          <label>Amount <input name="amount" required inputmode="decimal" placeholder="0.0"></label>
-          <div class="row end"><button class="primary">Get quote</button></div>
-          <div id="swap-out" class="small"></div>
+      <div class="page-head"><h1>Swap</h1><a class="small" href="#/topup">Top up a chain ›</a></div>
+      <section id="swap-card">
+        <form id="swap" class="swap-form">
+          <div class="swap-side">
+            <div class="side-label">You pay</div>
+            <div class="side-row"><input name="amount" required inputmode="decimal" placeholder="0" aria-label="Amount"><select name="from" aria-label="You pay"></select></div>
+          </div>
+          <button type="button" class="flip" data-flip="swap" aria-label="Switch">↓</button>
+          <div class="swap-side">
+            <div class="side-label">You receive</div>
+            <div class="side-row"><select name="to" aria-label="You receive"></select></div>
+          </div>
+          <div id="swap-out" class="small quote-out"></div>
+          <button class="primary wide">Get quote</button>
         </form>
-        <p class="muted small">Live prices from NEAR Intents' solvers, between balances held in NEAR Intents by this account. Quote only: this swaps balances already inside NEAR Intents. To move funds between chains, use <a href="#/topup">Top up another chain</a>.</p>
+        <p class="muted small">Live prices from NEAR Intents' solvers. Quote only for now: it swaps balances already held in NEAR Intents by this account. To move funds between chains, use <a href="#/topup">Top up another chain</a>.</p>
       </section>
     </section>
     <section class="view" data-view="topup">
       <a class="back" href="#/swap">‹ Swap</a>
-      <section class="card" id="topup-card">
-        <div class="row between"><h2>Top up another chain</h2><span class="pill">NEAR Intents · mainnet</span></div>
-        <form id="topup" class="stack">
-          <div class="row"><label class="grow">From <select name="from"></select></label><label class="grow">To <select name="to"></select></label></div>
-          <label>Amount <input name="amount" required inputmode="decimal" placeholder="0.0"></label>
-          <div class="row end"><button class="primary">Get quote</button></div>
-          <div id="topup-out" class="small"></div>
+      <div class="page-head"><h1>Top up another chain</h1><span class="pill">Mainnet</span></div>
+      <section id="topup-card">
+        <form id="topup" class="swap-form">
+          <div class="swap-side">
+            <div class="side-label">From your address on</div>
+            <div class="side-row"><input name="amount" required inputmode="decimal" placeholder="0" aria-label="Amount"><select name="from" aria-label="From your address on"></select></div>
+          </div>
+          <button type="button" class="flip" data-flip="topup" aria-label="Switch">↓</button>
+          <div class="swap-side">
+            <div class="side-label">To your address on</div>
+            <div class="side-row"><select name="to" aria-label="To your address on"></select></div>
+          </div>
+          <div id="topup-out" class="small quote-out"></div>
+          <button class="primary wide">Get quote</button>
         </form>
-        <p class="muted small">Moves your own funds between chains: 1Click's solvers pay your own address on the other chain, and refund your own address if the swap can't happen. Agents can do this too, and the extension checks 1Click's signed quote before it signs. These are real mainnet funds: your EVM and Solana addresses are the same on mainnet.</p>
+        <p class="muted small">Moves your own funds between chains: 1Click's solvers pay your own address on the other chain, and refund your own address if it can't happen. Agents can do this too, and the extension checks 1Click's signed quote before it signs. These are real mainnet funds: your EVM and Solana addresses are the same on mainnet.</p>
       </section>
     </section>
     <section class="view" data-view="agents">
@@ -1843,6 +1970,19 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
       setTimeout(() => b.classList.remove('copied'), 1200);
     }
     if ((e.target as HTMLElement).closest('[data-name]')) nameForm();
+    const flip = (e.target as HTMLElement).closest<HTMLElement>('[data-flip]');
+    if (flip) {
+      const f = document.getElementById(flip.dataset.flip!) as HTMLFormElement;
+      const a = f.elements.namedItem('from') as HTMLSelectElement;
+      const b = f.elements.namedItem('to') as HTMLSelectElement;
+      const [x, y] = [a.value, b.value];
+      if (Array.from(a.options).some((o) => o.value === y) && Array.from(b.options).some((o) => o.value === x)) {
+        a.value = y;
+        b.value = x;
+      }
+    }
+    const pick = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]');
+    if (pick) pickSheet(pick.dataset.pick as 'add' | 'receive' | 'send');
     const dep = (e.target as HTMLElement).closest<HTMLElement>('[data-deposit]');
     if (dep) depositSheet(dep.dataset.deposit!);
     const sb = (e.target as HTMLElement).closest<HTMLElement>('[data-send]');
