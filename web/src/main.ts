@@ -553,7 +553,7 @@ function render(html: string) {
 
 function status(msg: string, kind: 'info' | 'error' | 'ok' = 'info') {
   // An open sheet's own status line first, so messages show where you are.
-  const el = document.querySelector<HTMLElement>('.sheet .status') ?? document.getElementById('status');
+  const el = document.querySelector<HTMLElement>('.sheet .status') ?? document.querySelector<HTMLElement>('.view.on .page-status') ?? document.getElementById('status');
   if (el) {
     el.className = `status ${kind}`;
     el.textContent = msg;
@@ -955,6 +955,22 @@ function drawReceive() {
       ? d?.name ? 'Send NEAR or tokens to this name from any wallet or exchange. It forwards everything to your account.' : "Some NEAR wallets don't accept this address yet. Choose a name for one that works everywhere."
       : evm ? `The same address works on every EVM chain Marvii supports. Only send EVM tokens here${test ? ', on test networks' : ''}.` : `Send only ${chain}${test} coins to this address.`,
   });
+  // Each chain chip gets its logo.
+  box.querySelectorAll<HTMLElement>('[data-deposit], [data-off]').forEach((c) => {
+    const x = c.dataset.deposit ?? chainList.find(([, n]) => n === c.textContent?.trim())?.[0] ?? '';
+    const icon = ICONS[c.textContent?.trim() === 'EVM' ? 'ETH' : x];
+    if (icon) {
+      c.insertAdjacentHTML('afterbegin', `<span class="chip-logo" aria-hidden="true">${svgCopy(icon)}</span>`);
+      c.style.paddingLeft = '6px';
+    }
+  });
+  // One EVM address works on every EVM network: name them all.
+  if (evm) {
+    const nets = [...EVM_CHAINS.map((c) => ({ icon: `chain-${c.id}`, name: c.name })), { icon: 'chain-998', name: 'Hyperliquid' }];
+    box.insertAdjacentHTML('beforeend', `<div class="recv-nets-title">You can receive on all ${nets.length} of these${test ? ' test networks' : ''}</div>
+      <ul class="recv-nets">${nets.map((n) => `<li><span class="recv-net-logo" aria-hidden="true">${ICONS[n.icon] ? svgCopy(ICONS[n.icon]) : ''}</span>${esc(n.name)}</li>`).join('')}</ul>
+      <p class="recv-nets-note">Hyperliquid: funds sent to this address there land in your spot balance.</p>`);
+  }
   const sh = document.getElementById('share');
   if (sh) sh.onclick = (e) => {
     e.preventDefault();
@@ -1004,6 +1020,138 @@ function loadPrices() {
       pricesChanged();
     })
     .catch(() => {});
+}
+
+// ---- Price charts: market history from Hyperliquid's public data ----
+// Hyperliquid's mainnet info API (no key) serves candles for every perp it
+// lists. Its coin list is read at runtime, so a coin it doesn't list simply
+// gets no chart. These are mainnet market prices, also shown on testnet.
+const HL_MARKET = 'https://api.hyperliquid.xyz/info';
+const CHART_RANGES = [
+  { label: '1D', ms: 86_400_000, iv: '15m', words: 'past day' },
+  { label: '1W', ms: 7 * 86_400_000, iv: '1h', words: 'past week' },
+  { label: '1M', ms: 30 * 86_400_000, iv: '4h', words: 'past month' },
+  { label: '1Y', ms: 365 * 86_400_000, iv: '1d', words: 'past year' },
+];
+let chartRange = 0;
+/** Wrapped coins track the coin they wrap. */
+const MARKET_ALIAS: Record<string, string> = { WNEAR: 'NEAR', WETH: 'ETH', WBTC: 'BTC', GRAM: 'TON' };
+const STABLES = new Set(['USDC', 'USDT', 'USDC.E', 'AUSDC']);
+let marketCoins: Set<string> | null = null;
+let marketCoinsAsked = false;
+/** [time ms, close] by `coin:range`; null when there's no history. */
+const series: Record<string, [number, number][] | null> = {};
+const seriesAsked = new Set<string>();
+const marketCoin = (sym: string) => {
+  const c = MARKET_ALIAS[sym.toUpperCase()] ?? sym.toUpperCase();
+  return marketCoins?.has(c) ? c : null;
+};
+/** Asks for what a chart needs (the coin list, then the candles) and calls
+ *  `done` once something new arrives. Returns the series if it's here. */
+function needSeries(sym: string, range: number, done: () => void): [number, number][] | null | undefined {
+  if (!marketCoins) {
+    if (!marketCoinsAsked) {
+      marketCoinsAsked = true;
+      post(HL_MARKET, { type: 'meta' })
+        .then((m: any) => {
+          marketCoins = new Set((m.universe ?? []).filter((u: any) => !u.isDelisted).map((u: any) => String(u.name)));
+          chartsChanged();
+        })
+        .catch(() => {
+          marketCoins = new Set();
+          chartsChanged();
+        });
+    }
+    return undefined;
+  }
+  const coin = marketCoin(sym);
+  if (!coin) return null;
+  const key = `${coin}:${range}`;
+  if (key in series) return series[key];
+  if (!seriesAsked.has(key)) {
+    seriesAsked.add(key);
+    const r = CHART_RANGES[range];
+    const end = Date.now();
+    post(HL_MARKET, { type: 'candleSnapshot', req: { coin, interval: r.iv, startTime: end - r.ms, endTime: end } })
+      .then((c: any[]) => {
+        const pts = (Array.isArray(c) ? c : []).map((x) => [Number(x.t), Number(x.c)] as [number, number]).filter(([t, v]) => Number.isFinite(t) && v > 0);
+        series[key] = pts.length > 1 ? pts : null;
+        done();
+      })
+      .catch(() => {
+        series[key] = null;
+        done();
+      });
+  }
+  return undefined;
+}
+function chartsChanged() {
+  renderAssets();
+  const v = document.querySelector('.view.on')?.getAttribute('data-view') ?? '';
+  if (v.startsWith('chain-')) drawChain(v);
+}
+/** SVG paths for a line and the area under it, `w`×`h`. */
+function chartPaths(pts: [number, number][], w: number, h: number) {
+  const t0 = pts[0][0];
+  const t1 = pts[pts.length - 1][0];
+  const vs = pts.map((p) => p[1]);
+  const lo = Math.min(...vs);
+  const hi = Math.max(...vs);
+  const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * w;
+  const y = (v: number) => 6 + (1 - (v - lo) / (hi - lo || 1)) * (h - 12);
+  const line = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  return { line, area: `${line}L${w},${h}L0,${h}Z` };
+}
+const fmtPrice = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: v < 1 ? 4 : 2, maximumFractionDigits: v < 1 ? 4 : 2 })}`;
+function moveHtml(from: number, to: number, money: (n: number) => string, words = '') {
+  const d = to - from;
+  const pct = from ? (d / from) * 100 : 0;
+  const c = d > 0 ? 'var(--mv-success)' : d < 0 ? 'var(--mv-warning)' : 'var(--mv-ink2)';
+  const sign = d > 0 ? '+' : d < 0 ? '−' : '';
+  return `<span style="color: ${c}; font-size: 17px; font-weight: 500">${sign}${money(Math.abs(d))}</span><span style="background: color-mix(in srgb, ${c} 16%, transparent); color: ${c}; border-radius: 8px; padding: 2px 8px; font-size: 15px; font-weight: 600">${sign}${Math.abs(pct).toFixed(2)}%</span>${words ? `<span style="color: var(--mv-ink2); font-size: 13px">${words}</span>` : ''}`;
+}
+/** The range chips under a chart: real buttons. */
+const rangeButtons = () =>
+  `<div class="range-row" role="group" aria-label="Chart range">${CHART_RANGES.map((r, i) => `<button type="button" class="range-btn" data-range="${i}" aria-pressed="${i === chartRange}">${r.label}</button>`).join('')}</div>`;
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest?.<HTMLElement>('.range-btn');
+  if (!b) return;
+  chartRange = Number(b.dataset.range);
+  chartsChanged();
+});
+
+/** What the coins held now were worth over the range (balances held
+ *  constant: the app has no record of past balances). */
+function portfolioSeries(): [number, number][] | null | undefined {
+  const held = chainList.filter(([id]) => natives[id]?.amount > 0);
+  const lines: { amt: number; pts: [number, number][] | null; flat: number }[] = [];
+  let waiting = false;
+  for (const [id] of held) {
+    const h = natives[id];
+    const sym = h.sym.toUpperCase();
+    if (STABLES.has(sym)) {
+      lines.push({ amt: h.amount, pts: null, flat: h.amount });
+      continue;
+    }
+    const pts = needSeries(sym, chartRange, chartsChanged);
+    if (pts === undefined) waiting = true;
+    lines.push({ amt: h.amount, pts: pts ?? null, flat: pts ? 0 : usdOf(id) ?? 0 });
+  }
+  if (waiting) return undefined;
+  const base = lines.filter((l) => l.pts).sort((a, b) => b.pts!.length - a.pts!.length)[0]?.pts;
+  if (!base) return null;
+  return base.map(([t]) => [
+    t,
+    lines.reduce((sum, l) => {
+      if (!l.pts) return sum + l.flat;
+      let v = l.pts[0][1];
+      for (const [pt, pv] of l.pts) {
+        if (pt > t) break;
+        v = pv;
+      }
+      return sum + l.amt * v;
+    }, 0),
+  ]);
 }
 
 /** Turns mainnet prices on testnet on or off, and redraws what shows dollars. */
@@ -1111,6 +1259,20 @@ function renderAssets() {
         : '<span class="price-note">Test coins have no value</span> <button type="button" class="price-toggle" data-prices="1">Show mainnet prices</button>',
     assets: rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' })),
   });
+  // The portfolio chart under the headline, once prices show.
+  if (showPrices() && held.length) {
+    const pts = portfolioSeries();
+    const head = Array.from(box.querySelectorAll('section')).find((x) => x.textContent?.includes(name) === false && /\$|chains/.test(x.textContent ?? ''));
+    const r = CHART_RANGES[chartRange];
+    const chart = pts
+      ? (() => {
+          const { line, area } = chartPaths(pts, 358, 90);
+          return `<div class="move-line">${moveHtml(pts[0][1], pts[pts.length - 1][1], fmtUsd, r.words)}</div>
+<svg class="spark" viewBox="0 0 358 90" preserveAspectRatio="none" role="img" aria-label="What your coins were worth over the ${r.words}"><defs><linearGradient id="pf-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#958EFF" stop-opacity="0.35"/><stop offset="1" stop-color="#958EFF" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#pf-g)"/><path d="${line}" fill="none" stroke="#958EFF" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+        })()
+      : `<div class="spark-empty">${pts === null ? 'No price history for these coins' : 'Loading chart…'}</div>`;
+    head?.insertAdjacentHTML('beforeend', `<div class="pf-chart">${chart}${rangeButtons()}<div class="spark-note">Your coins today, at past prices</div></div>`);
+  }
   // Coin logos in place of the board's letter badges.
   for (const r of rows as { href: string; sym?: string; chain: string }[]) {
     const b = r.sym ? box.querySelector<HTMLElement>(`a[href="${r.href}"] > div`) : null;
@@ -1517,7 +1679,7 @@ function sendPage(id: string) {
 function chainView(id: string, _name: string) {
   return `<section class="view screen" data-view="${id}" id="${id}"><div class="chain-top"></div>
     <div class="chain-extras grid-gap">
-      ${id === 'chain-998' ? HL_CARD : ''}
+      ${id === 'chain-998' ? `<a class="card hl-link" href="#/hyperliquid"><span><b>Hyperliquid</b><span class="muted small">Spot, perps and HYPE, on the same address</span></span><span aria-hidden="true">›</span></a>${HL_CARD}` : ''}
       <div class="sec-label">On this chain</div>
       <div class="card"><div class="assets"><p class="muted small">Loading…</p></div></div>
     </div>
@@ -1538,8 +1700,12 @@ function drawChain(id: string) {
   const hist = chainHist[id];
   const items = Array.isArray(hist) ? hist.slice(0, 5) : [];
   const title = COIN_NAMES[sym] ?? name;
+  const pts = sym ? (STABLES.has(sym) ? null : needSeries(sym, chartRange, chartsChanged)) : null;
+  const paths = pts ? chartPaths(pts, 358, 150) : { line: '', area: '' };
   el.innerHTML = SCREENS.Token({
-    title, sub: `on ${name}${mainnet ? '' : ' testnet'}`, priceDisplay: 'none', price: '', priceMoveHtml: '', ranges: [], line: '', area: '',
+    title, sub: `on ${name}${mainnet ? '' : ' testnet'}`, priceDisplay: pts ? 'block' : 'none',
+    price: pts ? fmtPrice(pts[pts.length - 1][1]) : '', priceMoveHtml: pts ? moveHtml(pts[0][1], pts[pts.length - 1][1], fmtPrice) : '',
+    ranges: [], line: paths.line, area: paths.area,
     tint: coinTint(sym), badge: title[0], balance: h?.text ?? '…', usd: usd !== undefined ? fmtUsd(usd) : h ? (showPrices() ? 'No price' : 'Test coin') : '',
     usdMove: '', usdMoveColor: 'var(--mv-ink2)',
     acts: [
@@ -1552,7 +1718,21 @@ function drawChain(id: string) {
       link: t.link, what: humanLabel(t.label), when: t.time ? whenText(t.time) : '', amount: t.ok === false ? 'Failed' : '',
       color: t.ok === false ? 'var(--mv-warning)' : 'var(--mv-ink)', rule: i < items.length - 1 ? '1px solid var(--mv-line)' : '0',
     })),
-  });
+  });  if (pts) {
+    // Real range buttons, a unique gradient id, and "mainnet price" on testnet.
+    const svg = el.querySelector('svg[viewBox="0 0 358 150"]');
+    svg?.querySelector('linearGradient')?.setAttribute('id', `g-${id}`);
+    svg?.querySelector('path')?.setAttribute('fill', `url(#g-${id})`);
+    svg?.setAttribute('aria-label', `${title} price over the ${CHART_RANGES[chartRange].words}`);
+    svg?.setAttribute('preserveAspectRatio', 'none');
+    svg?.classList.add('token-chart');
+    svg?.nextElementSibling?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: rangeButtons() }).firstElementChild!);
+    const lab = Array.from(el.querySelectorAll('div')).find((d) => d.textContent === 'Price');
+    if (lab) lab.textContent = `${mainnet ? 'Price' : 'Mainnet price'} · ${CHART_RANGES[chartRange].words}`;
+  }
+  // The coin's logo in place of the board's letter badge.
+  const badge = Array.from(el.querySelectorAll<HTMLElement>('div')).find((d) => d.style.width === '44px' && d.style.borderRadius === '50%');
+  if (badge && sym) badge.outerHTML = coinLogo(sym, name, 44);
 }
 
 /** Fills a chain row: the native balance on the row, and in its dropdown the
@@ -1665,12 +1845,27 @@ function route() {
     if (v?.dataset.view === 'activity') loadActivity().catch(() => {});
     if (v?.dataset.view === 'bychain') drawByChain();
     if (v?.dataset.view === 'receive') drawReceive();
+    if (v?.dataset.view === 'hyperliquid') drawHl();
   }
   markTab(v?.dataset.view ?? 'home');
   markView(v?.dataset.view ?? 'home');
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
+/** The pages visited in this tab, so Back returns to the page you came
+ *  from (Swap → Top up → Back lands on Swap), not the one the design links. */
+const visited: string[] = [location.hash || '#/'];
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/';
+  if (visited.length > 1 && visited[visited.length - 2] === h) visited.pop();
+  else if (visited[visited.length - 1] !== h) visited.push(h);
+});
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest?.<HTMLAnchorElement>('a[aria-label^="Back"]');
+  if (!a || visited.length < 2 || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  window.history.back();
+});
 
 /** A chain's recent transactions, loaded when its page opens. */
 async function loadHistory(id: string) {
@@ -2200,13 +2395,19 @@ async function hlCard() {
   const hype = spot.balances?.find((b: any) => b.coin === 'HYPE');
   const coreHype = hype ? Number(hype.total) - Number(hype.hold) : 0;
   const spotTotal = usdc ? Number(usdc.total) - Number(usdc.hold) : 0;
+  const perpsFree = Number(perps.withdrawable ?? 0);
+  hl = {
+    spot: spotTotal, perps, perpsFree, coreHype, evmHype: Number(fmtUnits(BigInt(evmHype), 18)),
+    move: (toPerp, amount) => runMove(toPerp, amount),
+    hype: (toCore, preset) => hypeForm(toCore, toCore ? Number(fmtUnits(BigInt(evmHype), 18)) : coreHype, preset),
+  };
+  drawHl();
   const card = document.getElementById('hl-card');
   if (!card) return;
   if (!usdc && !hype && evmHype === 0n && Number(perps.marginSummary?.accountValue ?? 0) === 0) return; // nothing on Hyperliquid
   card.hidden = false;
   document.getElementById('hl-spot')!.textContent = `${spotTotal.toFixed(2)} USDC`;
   document.getElementById('hl-perps')!.textContent = `${Number(perps.marginSummary?.accountValue ?? 0).toFixed(2)} USDC`;
-  const perpsFree = Number(perps.withdrawable ?? 0);
   const readonly = document.body.classList.contains('readonly');
   const btn = document.getElementById('hl-move') as HTMLButtonElement;
   const back = document.getElementById('hl-to-spot') as HTMLButtonElement;
@@ -2311,9 +2512,17 @@ async function hlCard() {
     document.getElementById('cancel')!.onclick = () => (m.innerHTML = '');
     (document.getElementById('send') as HTMLFormElement).onsubmit = (ev) => {
       ev.preventDefault();
+      runMove(toPerp, String(new FormData(ev.target as HTMLFormElement).get('amount')));
+    };
+  }
+
+  /** USDC between spot and perps: the passkey signs Hyperliquid's usdClassTransfer. */
+  function runMove(toPerp: boolean, typed: string) {
       try {
         // Hyperliquid's amount string: plain digits, no trailing zeros.
-        const amount = String(Number(String(new FormData(ev.target as HTMLFormElement).get('amount')).trim()));
+        const n = Number(typed.trim());
+        if (!Number.isFinite(n) || n <= 0) throw new Error('Enter an amount above 0');
+        const amount = String(n);
         const nonce = Date.now();
         const msg = core.owner_hl_transfer_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, amount, toPerp, BigInt(nonce));
         confirm(msg, {
@@ -2335,8 +2544,77 @@ async function hlCard() {
       } catch (e) {
         status(String((e as Error).message ?? e), 'error');
       }
-    };
   }
+}
+
+/** What hlCard last read from Hyperliquid, and its two passkey flows. */
+let hl: {
+  spot: number; perps: any; perpsFree: number; coreHype: number; evmHype: number;
+  move: (toPerp: boolean, amount: string) => void; hype: (toCore: boolean, preset?: string) => void;
+} | null = null;
+let hlToPerp = true;
+const HL_FAIL = { msg: '' };
+
+/** The Hyperliquid page (the HlMove board): spot and perps balances, open
+ *  positions, moving USDC between them, and HYPE to and from HyperEVM. */
+function drawHl() {
+  const box = document.getElementById('hl-screen');
+  if (!box) return;
+  const card = 'background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px';
+  const label = (t: string) => `<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">${t}</div>`;
+  const head = `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/chain-998" aria-label="Back" class="hl-back" style="width: 44px; height: 44px; border-radius: 50%; ${card}; color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Hyperliquid</h1><span class="pill">${cfg.chain_id === 'mainnet' ? 'mainnet' : 'testnet'}</span></header>`;
+  if (!hl) {
+    box.innerHTML = `${head}<p style="margin: 24px 4px; color: var(--mv-ink2)">${esc(HL_FAIL.msg || 'Loading your Hyperliquid balances…')}</p>`;
+    return;
+  }
+  const h = hl;
+  const ms = h.perps.marginSummary ?? {};
+  const positions: any[] = (h.perps.assetPositions ?? []).map((a: any) => a.position).filter((p: any) => p && Number(p.szi) !== 0);
+  const pnl = positions.reduce((n, p) => n + Number(p.unrealizedPnl ?? 0), 0);
+  const money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const free = hlToPerp ? h.spot : h.perpsFree;
+  const readonly = document.body.classList.contains('readonly');
+  const side = (on: boolean, t: string) => `<span style="flex: 1; height: 44px; border-radius: 999px; background: ${on ? 'var(--mv-paper)' : 'transparent'}; border: 1px solid var(--mv-line); display: flex; align-items: center; justify-content: center; font-weight: 600">${t}</span>`;
+  const row = (k: string, v: string, attr: string, last = false) =>
+    `<a href="#" ${attr} style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: ${last ? '0' : '1px solid var(--mv-line)'}; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">${k}</span><span style="font-weight: 600">${v} <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>`;
+  box.innerHTML = `${head}
+<section style="margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<div style="${card}; padding: 14px 16px"><div style="font-size: 13px; color: var(--mv-ink2)">Spot</div><div style="font-size: 22px; font-weight: 700; margin-top: 4px">${money(h.spot)} USDC</div><div style="font-size: 13px; color: var(--mv-ink2)">${esc(String(Number(h.coreHype.toFixed(4))))} HYPE</div></div>
+<div style="${card}; padding: 14px 16px"><div style="font-size: 13px; color: var(--mv-ink2)">Perps margin</div><div style="font-size: 22px; font-weight: 700; margin-top: 4px">${money(Number(ms.accountValue ?? 0))} USDC</div><div style="font-size: 13px; color: ${pnl > 0 ? 'var(--mv-success)' : pnl < 0 ? 'var(--mv-warning)' : 'var(--mv-ink2)'}">${positions.length ? `${pnl >= 0 ? '+' : ''}${money(pnl)} open profit` : 'No open positions'}</div></div>
+</section>
+${positions.length ? `${label('Open positions')}<section style="${card}; padding: 4px 16px">${positions.map((p, i) => `<div style="display: flex; justify-content: space-between; padding: 12px 0; font-size: 14px; border-bottom: ${i < positions.length - 1 ? '1px solid var(--mv-line)' : '0'}"><span><b>${esc(p.coin)}</b> <span style="color: var(--mv-ink2)">${Number(p.szi) > 0 ? 'Long' : 'Short'} ${esc(String(Math.abs(Number(p.szi))))}${p.leverage?.value ? ` · ${esc(String(p.leverage.value))}x` : ''}</span></span><span style="font-weight: 600; color: ${Number(p.unrealizedPnl) >= 0 ? 'var(--mv-success)' : 'var(--mv-warning)'}">${Number(p.unrealizedPnl) >= 0 ? '+' : ''}${money(Number(p.unrealizedPnl))}</span></div>`).join('')}</section>` : ''}
+${label('Move USDC')}
+<form id="hl-move-form" style="${card}; padding: 16px">
+<div style="display: flex; align-items: center; gap: 10px">${side(true, hlToPerp ? 'Spot' : 'Perps')}<button type="button" id="hl-flip" aria-label="Switch direction" style="all: unset; cursor: pointer; width: 36px; height: 36px; border-radius: 50%; background: var(--mv-line); display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>${side(false, hlToPerp ? 'Perps' : 'Spot')}</div>
+<label style="all: unset; display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 18px; font-size: 44px; font-weight: 700"><span style="position: absolute; left: -9999px">Amount in USDC</span><input name="amount" inputmode="decimal" placeholder="0" autocomplete="off" style="all: unset; width: 4.5ch; text-align: right; font: inherit; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">USDC</span></label>
+<div style="text-align: center; font-size: 13px; color: var(--mv-ink2); margin-top: 2px">${money(free)} USDC ${hlToPerp ? 'in spot' : 'free in perps'} · <button type="button" id="hl-max" style="all: unset; cursor: pointer; color: var(--mv-iris); font-weight: 600">Max</button></div>
+<button class="hl-go" ${readonly || free <= 0 ? 'disabled' : ''} style="all: unset; box-sizing: border-box; cursor: pointer; margin-top: 16px; width: 100%; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center${readonly || free <= 0 ? '; opacity: 0.45; cursor: default' : ''}">Move with passkey</button>
+<div class="status page-status" style="text-align: center; margin-top: 10px"></div><p style="all: unset; display: block; margin-top: 10px; text-align: center; font-size: 13px; color: var(--mv-ink2)">${readonly ? 'Read-only view: sign in with your passkey to move funds.' : 'Agents trade perps with this as margin, within the limits you gave them.'}</p>
+</form>
+${label('HYPE')}
+<section style="${card}; padding: 4px 16px">
+${row('On Hyperliquid', `${esc(String(Number(h.coreHype.toFixed(4))))} HYPE`, readonly || h.coreHype <= 0 ? 'data-off' : 'data-hl-hype="evm"')}
+${row('On HyperEVM', `${esc(String(Number(h.evmHype.toFixed(4))))} HYPE`, readonly || h.evmHype <= 0 ? 'data-off' : 'data-hl-hype="core"', true)}
+</section>
+<p style="margin: 10px 8px 28px; font-size: 12px; color: var(--mv-ink2); text-align: center">Tap a row to move HYPE to the other side. HyperEVM and Hyperliquid share your EVM address.</p>`;
+  const f = document.getElementById('hl-move-form') as HTMLFormElement;
+  const amt = f.elements.namedItem('amount') as HTMLInputElement;
+  document.getElementById('hl-flip')!.onclick = () => {
+    hlToPerp = !hlToPerp;
+    drawHl();
+  };
+  document.getElementById('hl-max')!.onclick = () => (amt.value = String(Math.floor(free * 100) / 100));
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (Number(amt.value) > free) return void status(`Only ${money(free)} USDC to move`, 'error');
+    h.move(hlToPerp, amt.value);
+  };
+  box.querySelectorAll<HTMLElement>('[data-hl-hype]').forEach((a) => (a.onclick = (e) => {
+    e.preventDefault();
+    h.hype(a.dataset.hlHype === 'core');
+  }));
 }
 
 type IntentsToken = { asset: string; symbol: string; chain: string; decimals: number; price: number };
@@ -2618,6 +2896,7 @@ async function dashboard() {
     </div>
     <section class="view screen" data-view="bychain" id="bychain-screen"></section>
     <section class="view screen" data-view="receive" id="receive-screen"></section>
+    <section class="view screen" data-view="hyperliquid" id="hl-screen"></section>
     <section class="view screen" data-view="add" id="add-screen"></section>
     <section class="view screen" data-view="activity" id="activity-screen"></section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
@@ -2653,7 +2932,10 @@ async function dashboard() {
   connectFromLink().catch((e) => status(`That permission link can't be used: ${(e as Error).message ?? e}`, 'error'));
   swapCard();
   topupCard();
-  hlCard().catch(() => {});
+  hlCard().catch((e) => {
+    HL_FAIL.msg = `Couldn't reach Hyperliquid: ${(e as Error).message ?? e}`;
+    drawHl();
+  });
   if (!document.body.classList.contains('readonly')) moveCard().catch(() => {});
   app.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-copy]');
