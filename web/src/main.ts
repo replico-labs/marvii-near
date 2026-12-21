@@ -2389,7 +2389,7 @@ function tabBar(): string {
   const tab = (id: string, href: string, label: string) => `<a class="tab" data-tab="${id}" href="${href}">${TAB_ICONS[id]}<span>${label}</span></a>`;
   return `<nav class="tabbar" aria-label="Wallet">
     <div class="tabs">${tab('home', '#/', 'Assets')}${tab('swap', '#/swap', 'Swap')}${tab('agents', '#/agents', 'Permissions')}${tab('protean', '#/protean', 'Protean')}</div>
-    <a class="tab-search" data-tab="search" href="#/search" aria-label="Search protocols">${TAB_ICONS.search}</a>
+    <a class="tab-search" data-tab="search" href="#/search" aria-label="Search protocols">${TAB_ICONS.search}<span>Search</span></a>
   </nav>`;
 }
 
