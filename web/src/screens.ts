@@ -25,6 +25,26 @@ ${(d.ways ?? []).map((w: any) => `
 <div style="font-size: 14px; font-weight: 600; color: var(--mv-brass)">Testnet</div>
 <div style="font-size: 13px; color: var(--mv-ink); margin-top: 4px">These are test tokens with no real value. Card purchases open on mainnet.</div>
 </section>`,
+  BuyCard: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/add" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Buy</h1>
+</header>
+<div style="display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap"><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">NEAR</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); border: 1px solid var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">USDC</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">ETH</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">SOL</span></div>
+<section style="text-align: center; padding: 30px 0 10px">
+<div style="font-size: 56px; font-weight: 700; letter-spacing: -0.03em">$100</div>
+<div style="font-size: 16px; color: var(--mv-ink2); margin-top: 2px">You get about 96.40 USDC on Base</div>
+<div style="display: inline-flex; gap: 8px; margin-top: 14px"><span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">$50</span><span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">$100</span><span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">$250</span></div>
+</section>
+<div style="margin: 10px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Pay with</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 26px; border-radius: 6px; background: var(--mv-ink); color: var(--mv-paper); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">Pay</div><div style="flex: 1; font-size: 15px; font-weight: 600">Apple Pay</div><span style="width: 20px; height: 20px; border-radius: 50%; border: 6px solid var(--mv-iris); box-sizing: border-box; flex: none"></span></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0"><div style="width: 40px; height: 26px; border-radius: 6px; background: var(--mv-line); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">Card</div><div style="flex: 1; font-size: 15px; font-weight: 600">Debit or credit card</div><span style="width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--mv-line); box-sizing: border-box; flex: none"></span></div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Provider fee</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">$3.10</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Arrives</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">In a few minutes</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Continue to payment</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">A licensed payment partner handles your card. Marvii never sees its details.</p></div>`,
   ByChain: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
 <a href="#/" aria-label="Back to assets" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
 <h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">By chain</h1><b style="font-size: 17px">${e(d.total)}</b>
@@ -59,6 +79,146 @@ ${(d.rows ?? []).map((r: any) => `
 <p style="margin: 12px 0 0; font-size: 13px; color: var(--mv-ink2)">Connecting doesn't move funds. Every transaction it asks for opens Marvii's review and your passkey.</p>
 <div style="display: flex; gap: 10px; margin-top: 16px"><a href="#/p-aave" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">Cancel</a><a href="#/p-aave" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Connect</a></div>
 </section>`,
+  EmptyActivity: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Activity</h1>
+</header><div style="display: flex; gap: 8px; margin-top: 16px"><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); border: 1px solid var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">All</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Sent</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Received</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Swaps</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Agents</span></div><section style="text-align: center; padding-top: 120px">
+<div style="width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink2); font-size: 26px; display: flex; align-items: center; justify-content: center; flex: none">◷</div>
+<div style="font-size: 18px; font-weight: 700; margin-top: 16px">No activity yet</div>
+<p style="margin: 6px 30px 0; font-size: 14px; color: var(--mv-ink2); line-height: 1.45">Sends, swaps and everything your agents do show up here, newest first.</p><a href="#/add" style="display: inline-flex; margin-top: 18px; height: 44px; padding: 0 20px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 15px; font-weight: 600; align-items: center">Add funds</a>
+</section>`,
+  EmptyAgents: (d) => `<header style="display: flex; align-items: center; justify-content: space-between; height: 48px"><h1 style="margin: 0; font-size: 28px; font-weight: 700">Permissions</h1><a href="#/perm-new" style="height: 40px; padding: 0 16px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px">+ New</a></header>
+<p style="margin: 8px 0 0; font-size: 15px; color: var(--mv-ink2)">What each agent and app may do without asking you. Your passkey stays the owner.</p><section style="text-align: center; padding-top: 80px">
+<div style="width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink2); font-size: 26px; display: flex; align-items: center; justify-content: center; flex: none">⛉</div>
+<div style="font-size: 18px; font-weight: 700; margin-top: 16px">No agents yet</div>
+<p style="margin: 6px 30px 0; font-size: 14px; color: var(--mv-ink2); line-height: 1.45">Give an agent limited access: which apps, how much a day, for how long. Revoke it any time.</p>
+</section>
+<section style="margin-top: 22px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#/protean-connect" style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><div style="width: 40px; height: 40px; border-radius: 12px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">P</div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">Set up Protean</div><div style="font-size: 13px; color: var(--mv-ink2)">Marvii’s own agent, run by playbooks you write</div></div><span style="color: var(--mv-ink2)">›</span></a>
+<a href="#/search" style="display: flex; align-items: center; gap: 12px; padding: 14px 0; color: var(--mv-ink)"><div style="width: 40px; height: 40px; border-radius: 12px; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">Connect an app</div><div style="font-size: 13px; color: var(--mv-ink2)">Find a protocol or paste a permission link</div></div><span style="color: var(--mv-ink2)">›</span></a>
+</section>`,
+  EmptyAssets: (d) => `<header style="display: flex; align-items: center; gap: 10px; height: 48px">
+<a href="#/settings" aria-label="Account" style="display: flex; align-items: center; gap: 10px; color: var(--mv-ink); flex: 1"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex: none">a</div><span style="font-weight: 600; font-size: 16px">alice.marvii</span></a>
+</header>
+<section style="text-align: center; margin-top: 18px">
+<div style="font-size: 15px; color: var(--mv-ink2)">All chains · testnet</div>
+<div style="font-size: 48px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em">$0.00</div>
+</section>
+<nav aria-label="Actions" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 22px">
+<a href="#/add" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add funds</a>
+<a href="#/receive" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>Receive</a>
+<a href="#/send" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></svg>Send</a>
+<a href="#/swap" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Swap</a>
+</nav>
+<section style="margin-top: 22px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 26px 20px; text-align: center">
+<div style="width: 56px; height: 56px; margin: 0 auto; border-radius: 18px; background: rgba(149,142,255,0.16); color: var(--mv-iris); font-size: 28px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">+</div>
+<div style="font-size: 18px; font-weight: 700; margin-top: 14px">Your wallet is ready</div>
+<p style="margin: 6px 0 0; font-size: 14px; color: var(--mv-ink2); line-height: 1.45">Add funds to start. Your address on every chain is already made: send to it from anywhere.</p>
+<div style="display: flex; gap: 10px; margin-top: 18px"><a href="#/add" style="flex: 1; height: 46px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center">Add funds</a><a href="#/receive" style="flex: 1; height: 46px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">Show address</a></div>
+</section>`,
+  EmptyPositions: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/protean" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Positions</h1>
+</header><div style="display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap"><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); border: 1px solid var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Open</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Closed</span></div><section style="text-align: center; padding-top: 120px">
+<div style="width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink2); font-size: 26px; display: flex; align-items: center; justify-content: center; flex: none">◌</div>
+<div style="font-size: 18px; font-weight: 700; margin-top: 16px">No open positions</div>
+<p style="margin: 6px 30px 0; font-size: 14px; color: var(--mv-ink2); line-height: 1.45">When Protean opens one under a playbook, it shows here with its size, profit and the limit it stays inside.</p><a href="#/protean-files" style="display: inline-flex; margin-top: 18px; height: 44px; padding: 0 20px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 15px; font-weight: 600; align-items: center">Turn on a playbook</a>
+</section>`,
+  ErrFunds: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Send</h1>
+</header>
+<label style="display: block; margin-top: 16px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px">
+<span style="font-size: 13px; color: var(--mv-ink2)">To</span>
+<div style="font-weight: 600; font-size: 18px; padding-top: 4px">bob.near</div>
+<span style="font-size: 13px; color: var(--mv-success)">Known contact · sent 3 times</span>
+</label>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; margin-top: 14px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-ink); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">N</div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">NEAR</div><div style="font-size: 13px; color: var(--mv-ink2)">182.4 available</div></div><span style="color: var(--mv-ink2); font-size: 20px">⌄</span>
+</section>
+<section style="text-align: center; padding: 34px 0 10px">
+<div style="font-size: 56px; font-weight: 700; letter-spacing: -0.03em; color: var(--mv-warning)">250<span style="color: var(--mv-ink2)"> NEAR</span></div>
+<div style="font-size: 15px; color: var(--mv-warning); margin-top: 4px; font-weight: 600">67.6 NEAR more than you have</div>
+<div style="display: inline-flex; gap: 8px; margin-top: 14px">
+<span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Send all 182.3</span>
+<span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Add funds</span>
+</div>
+</section>
+<p style="margin: 8px 12px 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">“Send all” keeps 0.1 NEAR for your account’s storage.</p>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600; opacity: 0.45">Review send</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Fix the amount to continue.</p></div>`,
+  ErrOffline: (d) => `<header style="display: flex; align-items: center; gap: 10px; height: 48px">
+<a href="#/settings" aria-label="Account" style="display: flex; align-items: center; gap: 10px; color: var(--mv-ink); flex: 1"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex: none">a</div><span style="font-weight: 600; font-size: 16px">alice.marvii</span></a>
+</header>
+<section style="margin-top: 12px; padding: 14px 16px; border-radius: 20px; background: rgba(255,107,94,0.10); border: 1px solid rgba(255,107,94,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-warning)">Can’t reach the network</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">Showing balances from 4 minutes ago. Retrying… Sending and swapping wait until it’s back.</div><a href="#" style="display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600">Retry now</a></section>
+<section style="text-align: center; margin-top: 22px">
+<div style="font-size: 15px; color: var(--mv-ink2)">All chains · as of 09:40</div>
+<div style="font-size: 44px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; color: var(--mv-ink2)">$1,248.30</div>
+</section>
+<nav aria-label="Actions" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 22px; opacity: 0.45">
+<a href="#/add" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add funds</a>
+<a href="#/receive" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>Receive</a>
+<a href="#/send" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></svg>Send</a>
+<a href="#/swap" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Swap</a>
+</nav>
+<div style="display: flex; align-items: center; justify-content: space-between; margin: 26px 0 12px"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Your assets</h2><span style="font-size: 13px; color: var(--mv-ink2)">Last known</span></div>
+<div style="opacity: 0.6"><section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px"><div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-ink); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">N</div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">NEAR</div><div style="font-size: 13px; color: var(--mv-ink2)">182.4 NEAR</div></div><div style="font-size: 16px; font-weight: 600">$521.66</div></div><div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">E</div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">Ether</div><div style="font-size: 13px; color: var(--mv-ink2)">0.12 ETH · Base</div></div><div style="font-size: 16px; font-weight: 600">$412.80</div></div><div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 0"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">U</div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">USDC</div><div style="font-size: 13px; color: var(--mv-ink2)">210 USDC · Solana</div></div><div style="font-size: 16px; font-weight: 600">$210.00</div></div></section></div>`,
+  ErrPasskey: (d) => `<div style="position: absolute; inset: 0; padding: 24px 16px; opacity: 0.35">
+<div style="height: 48px; display: flex; align-items: center; gap: 12px"><span style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); flex: none"></span><b style="font-size: 20px">Send</b></div>
+<div style="margin-top: 14px; height: 90px; border-radius: 22px; background: var(--mv-surface)"></div>
+<div style="margin-top: 12px; height: 70px; border-radius: 22px; background: var(--mv-surface)"></div>
+<div style="margin-top: 60px; height: 60px; border-radius: 22px; background: var(--mv-surface)"></div>
+</div>
+<div style="position: absolute; inset: 0; background: rgba(0,0,0,0.5)"></div>
+<section role="dialog" aria-label="Passkey didn’t finish" style="position: absolute; left: 12px; right: 12px; bottom: 16px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 28px; padding: 22px 20px 20px; text-align: center">
+<div style="width: 64px; height: 64px; margin: 4px auto 0; border-radius: 50%; background: rgba(255,107,94,0.14); color: var(--mv-warning); font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">!</div>
+<div style="font-size: 20px; font-weight: 700; margin-top: 14px">Your passkey didn’t finish</div>
+<div style="font-size: 14px; color: var(--mv-ink2); margin-top: 6px; line-height: 1.45">It was closed or timed out. Nothing was signed and nothing left your wallet.</div>
+<div style="margin-top: 16px; text-align: left; background: var(--mv-paper); border-radius: 16px; padding: 12px 14px; font-size: 13px; color: var(--mv-ink2); line-height: 1.5">Still not working? Check this browser can use your passkey: iCloud Keychain on iPhone, Google Password Manager on Android.</div>
+<a href="#/passkey" style="margin-top: 16px; display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 16px; font-weight: 700">Try again</a>
+<a href="#/send" style="margin-top: 6px; display: flex; align-items: center; justify-content: center; height: 44px; color: var(--mv-ink); font-size: 15px; font-weight: 600">Cancel</a>
+</section>`,
+  ErrTx: (d) => `<section style="text-align: center; padding-top: 70px">
+<div style="width: 76px; height: 76px; margin: 0 auto; border-radius: 50%; background: rgba(255,107,94,0.16); color: var(--mv-warning); font-size: 34px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">✕</div>
+<div style="font-size: 15px; color: var(--mv-ink2); margin-top: 18px">Didn’t go through</div>
+<div style="font-size: 30px; font-weight: 700; margin-top: 4px">25 NEAR</div>
+<div style="font-size: 15px; color: var(--mv-ink2); margin-top: 4px">to bob.near</div>
+</section>
+<section style="margin-top: 24px; padding: 14px 16px; border-radius: 20px; background: rgba(255,107,94,0.10); border: 1px solid rgba(255,107,94,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-warning)">Your funds didn’t move</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">NEAR refused it: no account called bob.near exists. Check the name and try again.</div></section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">When</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Today, 09:44</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Network</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">NEAR</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Fee</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">None charged</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Transaction</span><span style="font-weight: 600; text-align: right; color: var(--mv-iris)">8Fq2…kD1x ↗</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px; display: flex; gap: 10px"><a href="#/" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">Done</a><a href="#/send" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Try again</a></div>`,
+  FromExchange: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/add" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">From an exchange</h1>
+</header>
+<p style="margin: 14px 0 0; font-size: 15px; color: var(--mv-ink2)">Withdraw from your exchange to your own Marvii address.</p>
+<div style="margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">1 · What you’re sending</div>
+<div style="display: flex; gap: 8px; margin-top: 0px; flex-wrap: wrap"><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); border: 1px solid var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">USDC · Base</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">USDC · Solana</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">NEAR</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">ETH · Base</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">More</span></div>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">2 · Paste this address on the exchange</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 14px 16px">
+<div style="font-size: 13px; color: var(--mv-ink2)">Your Base address</div>
+<div style="font: 500 15px 'Geist Mono Variable', monospace; margin-top: 6px; word-break: break-all; line-height: 1.5">0x48f0c2E91aB7d3F2045e1cD96b7a3F0e9cA81e</div>
+<div style="display: flex; gap: 8px; margin-top: 12px"><span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Copy</span><span style="height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">Show QR</span></div>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">3 · On the exchange, choose</div>
+<section style="margin-top: 0px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Network</span><span style="font-weight: 600; text-align: right; color: var(--mv-iris)">Base</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Memo or tag</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Not needed</span></div>
+</section>
+<section style="margin-top: 14px; padding: 14px 16px; border-radius: 20px; background: rgba(255,107,94,0.10); border: 1px solid rgba(255,107,94,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-warning)">Pick Base on the exchange</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">Sending USDC on a different network to this address can lose it.</div></section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Done, I’ve sent it</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">It shows on Assets when it lands, usually within minutes.</p></div>`,
   History: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
 <a href="#/" aria-label="Back to assets" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
 <h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Activity</h1>
@@ -83,13 +243,64 @@ ${(d.items ?? []).map((t: any) => `
 </section>
 `).join('')}
 </div>`,
+  HlMove: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/chain-near" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Hyperliquid</h1>
+</header>
+<section style="margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<div style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 14px 16px"><div style="font-size: 13px; color: var(--mv-ink2)">Spot</div><div style="font-size: 22px; font-weight: 700; margin-top: 4px">120 USDC</div><div style="font-size: 13px; color: var(--mv-ink2)">1.2 HYPE</div></div>
+<div style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 14px 16px"><div style="font-size: 13px; color: var(--mv-ink2)">Perps margin</div><div style="font-size: 22px; font-weight: 700; margin-top: 4px">80 USDC</div><div style="font-size: 13px; color: var(--mv-success)">+4.20 open profit</div></div>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Move</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="display: flex; align-items: center; gap: 10px"><span style="flex: 1; height: 44px; border-radius: 999px; background: var(--mv-paper); border: 1px solid var(--mv-line); display: flex; align-items: center; justify-content: center; font-weight: 600">Spot</span><span style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-line); display: flex; align-items: center; justify-content: center; flex: none">→</span><span style="flex: 1; height: 44px; border-radius: 999px; background: var(--mv-paper); border: 1px solid var(--mv-line); display: flex; align-items: center; justify-content: center; font-weight: 600">Perps</span></div>
+<div style="text-align: center; font-size: 44px; font-weight: 700; margin-top: 18px">40<span style="color: var(--mv-ink2)"> USDC</span></div>
+<div style="text-align: center; font-size: 13px; color: var(--mv-ink2); margin-top: 2px">120 USDC in Spot</div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">HYPE on HyperEVM</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">0.5 HYPE <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Move HYPE to HyperCore</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)"> <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Move with passkey</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Agents trade from Perps margin. They can’t move funds out.</p></div>`,
+  Inbox: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/agents" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Requests</h1>
+</header>
+<p style="margin: 12px 0 0; font-size: 15px; color: var(--mv-ink2)">Things agents and apps asked for that need your passkey.</p>
+<div style="margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Waiting · 3</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 0 16px">
+<div style="padding: 14px 0; border-bottom: 1px solid var(--mv-line)"><div style="display: flex; gap: 12px"><div style="width: 36px; height: 36px; border-radius: 11px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">P</div><div style="flex: 1"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--mv-ink2)"><span>Protean · VOTE.md</span><span>2 min</span></div><div style="font-size: 15px; font-weight: 600; margin-top: 2px">Vote FOR proposal #14</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">Sputnik DAO · moves 40% of the treasury, so it needs you</div></div></div><div style="display: flex; gap: 8px; margin-top: 12px"><a href="#" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">Reject</a><a href="#/perm-review" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center">Review</a></div></div>
+<div style="padding: 14px 0; border-bottom: 1px solid var(--mv-line)"><div style="display: flex; gap: 12px"><div style="width: 36px; height: 36px; border-radius: 11px; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">O</div><div style="flex: 1"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--mv-ink2)"><span>Perps agent (OutLayer)</span><span>18 min</span></div><div style="font-size: 15px; font-weight: 600; margin-top: 2px">Add 200 USDC margin on Hyperliquid</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">Over its 150 USDC a day limit</div></div></div><div style="display: flex; gap: 8px; margin-top: 12px"><a href="#" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">Reject</a><a href="#/perm-review" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center">Review</a></div></div>
+<div style="padding: 14px 0; border-bottom: 0"><div style="display: flex; gap: 12px"><div style="width: 36px; height: 36px; border-radius: 11px; background: var(--mv-brass); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">D</div><div style="flex: 1"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--mv-ink2)"><span>app.example.xyz</span><span>1 h</span></div><div style="font-size: 15px; font-weight: 600; margin-top: 2px">Wants to connect</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">Asks to see your addresses, no spending</div></div></div><div style="display: flex; gap: 8px; margin-top: 12px"><a href="#" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">Reject</a><a href="#/perm-review" style="flex: 1; height: 40px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center">Review</a></div></div>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Expired</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 0 16px">
+<div style="padding: 14px 0; border-bottom: 0; opacity: 0.5"><div style="display: flex; gap: 12px"><div style="width: 36px; height: 36px; border-radius: 11px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">P</div><div style="flex: 1"><div style="display: flex; justify-content: space-between; font-size: 13px; color: var(--mv-ink2)"><span>Protean · LP.md</span><span>Yesterday</span></div><div style="font-size: 15px; font-weight: 600; margin-top: 2px">Move 500 USDC to Aave on Base</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">Expired after 10 minutes. Nothing was sent.</div></div></div></div>
+</section>`,
+  Loading: (d) => `<header style="display: flex; align-items: center; gap: 10px; height: 48px"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-line); flex: none"></div><div style="width: 120px; height: 16px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div></header>
+<section style="display: flex; flex-direction: column; align-items: center; margin-top: 26px"><div style="width: 140px; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div><div style="width: 220px; height: 46px; margin-top: 12px; border-radius: 14px; background: var(--mv-line); flex: none"></div><div style="width: 110px; height: 14px; margin-top: 12px; border-radius: 7px; background: var(--mv-line); flex: none"></div></section>
+<nav aria-label="Actions" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 22px">
+<a href="#/add" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-line); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add funds</a>
+<a href="#/receive" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>Receive</a>
+<a href="#/send" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></svg>Send</a>
+<a href="#/swap" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; border-radius: 22px; background: var(--mv-surface); color: var(--mv-ink); font-size: 14px; font-weight: 500">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Swap</a>
+</nav>
+<div style="margin: 28px 0 12px"><div style="width: 130px; height: 20px; margin-top: 0px; border-radius: 8px; background: var(--mv-line); flex: none"></div></div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px"><div style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-line); flex: none"></div><div style="flex: 1"><div style="width: 45%; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line)"></div><div style="width: 30%; height: 11px; margin-top: 8px; border-radius: 7px; background: var(--mv-line)"></div></div><div style="width: 60px; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div></div><div style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-line); flex: none"></div><div style="flex: 1"><div style="width: 45%; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line)"></div><div style="width: 30%; height: 11px; margin-top: 8px; border-radius: 7px; background: var(--mv-line)"></div></div><div style="width: 60px; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div></div><div style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-line); flex: none"></div><div style="flex: 1"><div style="width: 45%; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line)"></div><div style="width: 30%; height: 11px; margin-top: 8px; border-radius: 7px; background: var(--mv-line)"></div></div><div style="width: 60px; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div></div><div style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 0"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-line); flex: none"></div><div style="flex: 1"><div style="width: 45%; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line)"></div><div style="width: 30%; height: 11px; margin-top: 8px; border-radius: 7px; background: var(--mv-line)"></div></div><div style="width: 60px; height: 14px; margin-top: 0px; border-radius: 7px; background: var(--mv-line); flex: none"></div></div></section>
+<p style="margin: 14px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Reading balances on 21 chains…</p>`,
   Main: (d) => `<header style="display: flex; align-items: center; justify-content: space-between">
 <div style="display: flex; align-items: center; gap: 10px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 999px; padding: 6px 14px 6px 6px">
+<a href="#/settings" aria-label="Account" style="display: flex; align-items: center; gap: 10px; color: var(--mv-ink)">
 <div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex: none">${e(d.initial)}</div>
 <div style="display: flex; flex-direction: column; line-height: 1.2">
 <span id="acct-name" style="font-weight: 600; font-size: 16px">${e(d.name)}</span>
 <span style="font-size: 12px; color: var(--mv-ink2)">Passkey account</span>
 </div>
+</a>
 <button id="acct-copy" aria-label="Copy account" style="background: none; border: 0; padding: 4px; color: var(--mv-ink2); cursor: pointer">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
 </button>
@@ -165,6 +376,23 @@ ${d.signingHtml}
 <a href="#/perm-review" id="no" style="margin-top: 6px; display: flex; align-items: center; justify-content: center; height: 44px; color: var(--mv-ink); font-size: 15px; font-weight: 600">Cancel</a>
 <div style="font-size: 12px; color: var(--mv-ink2)">${e(d.foot)}</div>
 </section>`,
+  PasskeyAdd: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/settings" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Passkeys</h1>
+</header>
+<div style="margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">On your wallet now</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--mv-line); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+<div style="flex: 1"><div style="font-size: 16px; font-weight: 600">iCloud Keychain</div><div style="font-size: 13px; color: var(--mv-ink2)">This iPhone · added 21 Dec</div></div>
+<span style="font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(60,201,138,0.16); color: var(--mv-success); font-weight: 600">This device</span>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Add another</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">Another phone or computer</div><div style="font-size: 13px; color: var(--mv-ink2)">Open wallet.marvii.xyz there and scan a code</div></div><span style="color: var(--mv-ink2)">›</span></a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 14px 0; color: var(--mv-ink)"><div style="width: 40px; height: 40px; border-radius: 50%; background: var(--mv-brass); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/></svg></div><div style="flex: 1"><div style="font-size: 16px; font-weight: 600">A security key</div><div style="font-size: 13px; color: var(--mv-ink2)">YubiKey or similar, by USB or NFC</div></div><span style="color: var(--mv-ink2)">›</span></a>
+</section>
+<section style="margin-top: 14px; padding: 14px 16px; border-radius: 20px; background: rgba(240,190,85,0.10); border: 1px solid rgba(240,190,85,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-brass)">Why add one</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">If you lose this phone, a second passkey gets you back in. Each one owns the wallet fully, so keep them somewhere only you can reach.</div></section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Add a passkey</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">This passkey approves the new one. Remove either one any time.</p></div>`,
   PbActive: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
 <a href="#/protean-files" aria-label="Back to playbooks" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
 <h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">PREDICT.md</h1><span style="font-size: 13px; font-weight: 600; color: var(--mv-success)">● On</span>
@@ -796,6 +1024,22 @@ ${(d.chains ?? []).map((c: any) => `
 <a href="#" id="share" ${d.shareAttrHtml} style="height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">Share</a>
 </div>
 <p style="margin: 14px 8px 0; font-size: 13px; color: var(--mv-ink2); text-align: center">${e(d.note)}</p>`,
+  Recovery: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/settings" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Recovery</h1>
+</header>
+<p style="margin: 16px 0 0; font-size: 15px; color: var(--mv-ink2); line-height: 1.45">If you lose every passkey, people you trust can let you in again. You get a waiting period to cancel it if it wasn’t you.</p>
+<div style="margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Guardians · 2 of 3 needed</div>
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-success); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">b</div><div style="flex: 1"><div style="font-size: 15px; font-weight: 600">bob.marvii</div><div style="font-size: 13px; color: var(--mv-ink2)">Accepted 22 Dec</div></div><span style="font-size: 13px; color: var(--mv-success)">Ready</span></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-coral); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">M</div><div style="flex: 1"><div style="font-size: 15px; font-weight: 600">Mum</div><div style="font-size: 13px; color: var(--mv-ink2)">Invite sent · link expires in 6 days</div></div><span style="font-size: 13px; color: var(--mv-brass)">Waiting</span></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0"><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-brass); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/></svg></div><div style="flex: 1"><div style="font-size: 15px; font-weight: 600">YubiKey in my drawer</div><div style="font-size: 13px; color: var(--mv-ink2)">Security key · added 22 Dec</div></div><span style="font-size: 13px; color: var(--mv-success)">Ready</span></div>
+</section>
+<a href="#" style="display: block; margin-top: 10px; font-size: 15px; font-weight: 600">+ Add a guardian</a>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Waiting period</div>
+<div style="display: flex; gap: 8px; margin-top: 0px; flex-wrap: wrap"><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">3 days</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); border: 1px solid var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">5 days</span><span style="height: 32px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--mv-ink); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center">7 days</span></div>
+<p style="margin: 10px 0 0; font-size: 13px; color: var(--mv-ink2)">During it your passkeys can cancel the recovery, and you get an email and a notice here.</p>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Save with passkey</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Guardians can never spend. They can only start a recovery.</p></div>`,
   Scan: (d) => `<div style="position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, var(--mv-line) 0%, #0B0A0F 70%)"></div>
 <header style="position: relative; display: flex; align-items: center; justify-content: space-between; height: 48px">
 <a href="#/" id="cancel" aria-label="Close scanner" style="width: 44px; height: 44px; border-radius: 50%; background: rgba(28,27,34,0.8); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
@@ -887,6 +1131,32 @@ ${(d.steps ?? []).map((s: any) => `
 `).join('')}
 </section>
 <div style="position: absolute; left: 16px; right: 16px; bottom: 28px; display: flex; gap: 10px"><a href="#/activity" id="done-activity" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">${e(d.secondary)}</a><a href="#/" id="done-ok" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Done</a></div>`,
+  Settings: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Account</h1>
+</header>
+<section style="margin-top: 16px; display: flex; align-items: center; gap: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="width: 52px; height: 52px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; font-size: 22px">a</div><div style="flex: 1"><div style="font-size: 18px; font-weight: 700">alice.marvii</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">Owned by your passkey · NEAR testnet</div></div>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Security</div>
+<section style="margin-top: 0px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#/passkeys" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Passkeys</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">1 on this phone <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<a href="#/recovery" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Recovery</span><span style="font-weight: 600; text-align: right; color: var(--mv-brass)">Not set up <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Lock after</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">5 minutes <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Wallet</div>
+<section style="margin-top: 0px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#/bychain" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Your addresses</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">21 chains <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<a href="#/update" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Marvii version</span><span style="font-weight: 600; text-align: right; color: var(--mv-iris)">Update ready <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Network</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Testnet</span></div>
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Currency</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">USD <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+</section>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">Help</div>
+<section style="margin-top: 0px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">How Marvii keeps you safe</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)"> <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Send feedback</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)"> <span style="color: var(--mv-ink2); font-weight: 400">›</span></span></a>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px; text-align: center"><a href="#/sign-in" style="font-size: 16px; font-weight: 600; color: var(--mv-warning)">Sign out of this browser</a><p style="margin: 8px 0 0; font-size: 13px; color: var(--mv-ink2)">Your wallet stays on-chain. Sign back in with your passkey.</p></div>`,
   Setup1: (d) => `<section style="text-align: center; padding-top: 140px"><div style="width: 88px; height: 88px; margin: 0 auto; border-radius: 26px; background: var(--mv-iris); color: var(--mv-paper); font-size: 44px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">M</div>
 <h1 style="margin: 26px 0 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em">Marvii</h1>
 <p style="margin: 10px 24px 0; font-size: 17px; color: var(--mv-ink2); line-height: 1.45">One wallet for every chain, owned by your passkey. No seed phrase to lose.</p>
@@ -913,6 +1183,19 @@ ${d.nameHtml}<div style="position: absolute; left: 16px; right: 16px; bottom: 28
 <p style="margin: 8px 20px 0; font-size: 15px; color: var(--mv-ink2)">${e(d.lead)}</p>
 </section>
 ${d.cardHtml}<div style="position: absolute; left: 16px; right: 16px; bottom: 36px"><a href="#/" id="open-wallet" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Open my wallet</a></div>`,
+  SignIn: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/setup-1" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Sign in</h1>
+</header>
+<div style="margin: 48px auto 0; width: 64px"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#958EFF" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M4 18V10a6 6 0 0 1 6-6h8M46 4h8a6 6 0 0 1 6 6v8M60 46v8a6 6 0 0 1-6 6h-8M18 60h-8a6 6 0 0 1-6-6v-8"/><path d="M22 24v5M42 24v5M32 26v10h-3M24 44c5 4 11 4 16 0"/></svg></div>
+<p style="margin: 22px 12px 0; text-align: center; font-size: 17px; line-height: 1.45">Use the passkey you made your wallet with. Your phone shows the ones it has for Marvii.</p>
+<section style="margin-top: 26px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">iPhone and Mac</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">iCloud Keychain</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Android and Chrome</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Google Password Manager</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Other</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">1Password, a security key</span></div>
+</section>
+<section style="margin-top: 14px; padding: 14px 16px; border-radius: 20px; background: rgba(149,142,255,0.10); border: 1px solid rgba(149,142,255,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-iris)">Made it on another device?</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">Your password manager syncs it here. If it doesn’t, choose “Use a phone or tablet” when the passkey sheet opens and scan the code.</div></section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Use my passkey</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Marvii never sees your passkey. It finds your wallet from it.</p></div>`,
   Swap: (d) => `<header style="display: flex; align-items: center; justify-content: space-between; height: 48px">
 <h1 style="margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.02em">Swap</h1>
 <a href="#/swap-settings" aria-label="Swap settings" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none">
@@ -973,6 +1256,24 @@ ${(d.steps ?? []).map((s: any) => `
 `).join('')}
 </section>
 <div style="position: absolute; left: 16px; right: 16px; bottom: 28px; display: flex; gap: 10px"><a href="#/activity" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center">View activity</a><a href="#/" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center">Done</a></div>`,
+  SwapExpired: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/swap" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Review swap</h1>
+</header>
+<section style="margin-top: 16px; padding: 14px 16px; border-radius: 20px; background: rgba(240,190,85,0.10); border: 1px solid rgba(240,190,85,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-brass)">Prices moved</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.4">Your quote ran out. The new one gives you 0.27 USDC less (−0.4%).</div></section>
+<section style="margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="font-size: 13px; color: var(--mv-ink2)">You pay · on NEAR</div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px"><span style="font-size: 30px; font-weight: 700">25 NEAR</span><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-ink); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">N</div></div>
+<div style="height: 1px; background: var(--mv-line); margin: 14px 0"></div>
+<div style="font-size: 13px; color: var(--mv-ink2)">You get · on Solana</div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px"><span style="font-size: 30px; font-weight: 700">71.05 USDC <span style="font-size: 15px; color: var(--mv-ink2); text-decoration: line-through; font-weight: 500">71.32</span></span><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">$</div></div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Rate</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">1 NEAR = 2.842 USDC</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Minimum received</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">70.34 USDC</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">New quote valid</span><span style="font-weight: 600; text-align: right; color: var(--mv-brass)">30 s</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Accept new quote</a><a href="#/swap" style="margin-top: 6px; display: flex; align-items: center; justify-content: center; height: 48px; color: var(--mv-ink); font-size: 16px; font-weight: 600">Cancel</a></div>`,
   SwapPick: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
 <a href="#/swap" aria-label="Back to swap" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
 <h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Pick a token</h1>
@@ -1000,6 +1301,27 @@ ${(d.tokens ?? []).map((t: any) => `
 </a>
 `).join('')}
 </section>`,
+  SwapReview: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/swap" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Review swap</h1><span style="font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink2)">Quote 0:24</span>
+</header>
+<section style="margin-top: 16px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="font-size: 13px; color: var(--mv-ink2)">You pay · on NEAR</div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px"><span style="font-size: 30px; font-weight: 700">25 NEAR</span><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-ink); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">N</div></div>
+<div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">≈ $71.50</div>
+<div style="height: 1px; background: var(--mv-line); margin: 14px 0"></div>
+<div style="font-size: 13px; color: var(--mv-ink2)">You get · on Solana</div>
+<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 6px"><span style="font-size: 30px; font-weight: 700">71.32 USDC</span><div style="width: 36px; height: 36px; border-radius: 50%; background: var(--mv-sky); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">$</div></div>
+<div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">To your own Solana address 7xKX…q9Fd</div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Rate</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">1 NEAR = 2.853 USDC</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Minimum received</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">70.61 USDC</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Route</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">NEAR Intents</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Arrives</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">About 40 s</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Network fee</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Included</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Swap with passkey</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">If it can’t fill at the minimum, nothing is swapped and your NEAR stays.</p></div>`,
   SwapSettings: (d) => `<div style="position: absolute; inset: 0; padding: 24px 16px; opacity: 0.35">
 <div style="height: 48px; display: flex; align-items: center; gap: 12px"><span style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); flex: none"></span><b style="font-size: 20px">Swap</b></div>
 <div style="margin-top: 14px; height: 150px; border-radius: 22px; background: var(--mv-surface)"></div>
@@ -1107,6 +1429,48 @@ ${(d.facts ?? []).map((f: any) => `
 </dl>
 <div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><button type="submit" style="cursor: pointer; border: 0; padding: 0; font-family: inherit; width: 100%; display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">${e(d.submitLabel)}</button><p id="topup-note" style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">${d.noteHtml}</p></div>
 </form>`,
+  TxDetail: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/activity" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Sent</h1>
+</header>
+<section style="text-align: center; margin-top: 18px">
+<div style="margin: 0 auto; width: 56px; height: 56px; border-radius: 50%; background: var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">↑</div>
+<div style="font-size: 30px; font-weight: 700; margin-top: 12px">−25 NEAR</div>
+<div style="font-size: 15px; color: var(--mv-ink2); margin-top: 2px">≈ $71.50 · to bob.near</div>
+<span style="display: inline-block; margin-top: 10px; font-size: 13px; padding: 4px 12px; border-radius: 999px; background: rgba(60,201,138,0.16); color: var(--mv-success); font-weight: 600">Confirmed</span>
+</section>
+<section style="margin-top: 22px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">When</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">21 Dec 2026, 09:44</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">From</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">alice.marvii</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">To</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">bob.near</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Network</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">NEAR</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Fee</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Paid by Marvii</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Approved by</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Your passkey</span></div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Transaction</span><span style="font-weight: 600; text-align: right; color: var(--mv-iris)">8Fq2…kD1x</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Block</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">182,401,229</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 17px; font-weight: 600">View on explorer ↗</a><a href="#/send" style="margin-top: 6px; display: flex; align-items: center; justify-content: center; height: 48px; color: var(--mv-ink); font-size: 16px; font-weight: 600">Send again</a></div>`,
+  Update: (d) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="#/settings" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">Update Marvii</h1>
+</header>
+<div style="width: 76px; height: 76px; margin: 36px auto 0; border-radius: 50%; background: rgba(149,142,255,0.16); color: var(--mv-iris); font-size: 36px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">↑</div>
+<h2 style="margin: 18px 0 0; text-align: center; font-size: 24px; font-weight: 700">A new version is ready</h2>
+<p style="margin: 6px 20px 0; text-align: center; font-size: 15px; color: var(--mv-ink2)">Version 4 adds new places agents can use. Your address and funds stay exactly the same.</p>
+<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">What changes</div>
+<section style="margin-top: 0px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Adds</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Morpho and GMX on Base</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Adds</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Hyperliquid spot orders</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Fixes</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Daily caps reset at midnight UTC</span></div>
+</section>
+<section style="margin-top: 12px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Now</span><span style="font-weight: 600; text-align: right; color: var(--mv-ink)">Version 3</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 1px solid var(--mv-line); color: var(--mv-ink)"><span style="color: var(--mv-ink2)">After</span><span style="font-weight: 600; text-align: right; color: var(--mv-iris)">Version 4</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: 0; color: var(--mv-ink)"><span style="color: var(--mv-ink2)">Your agents</span><span style="font-weight: 600; text-align: right; color: var(--mv-brass)">Add them again after</span></div>
+</section>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 28px"><a href="#/passkey" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Update with passkey</a><a href="#/settings" style="margin-top: 6px; display: flex; align-items: center; justify-content: center; height: 48px; color: var(--mv-ink); font-size: 16px; font-weight: 600">Later</a></div>`,
 };
 
 export const DEMO: Record<string, () => any> = {
@@ -1117,12 +1481,16 @@ export const DEMO: Record<string, () => any> = {
       : { label, bg: 'transparent', color: 'var(--mv-ink)', border: 'var(--mv-line)' });
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
     return { ways: [
-      { icon: '+', tint: 'var(--mv-iris)', name: 'Buy with card or bank', note: 'Apple Pay, Google Pay, cards, bank transfer', href: '#' },
-      { icon: '⇣', tint: 'var(--mv-sky)', name: 'From an exchange', note: 'Withdraw from your exchange to your address', href: '#/receive' },
+      { icon: '+', tint: 'var(--mv-iris)', name: 'Buy with card or bank', note: 'Apple Pay, Google Pay, cards, bank transfer', href: '#/buy' },
+      { icon: '⇣', tint: 'var(--mv-sky)', name: 'From an exchange', note: 'Withdraw from your exchange to your address', href: '#/from-exchange' },
       { icon: '◎', tint: 'var(--mv-success)', name: 'From another wallet', note: 'Show your address or QR code', href: '#/receive' },
       { icon: '⇄', tint: 'var(--mv-brass)', name: 'Top up another chain', note: 'Move your funds to your address on another chain', href: '#/topup' },
       { icon: '◆', tint: 'var(--mv-ink)', name: 'Testnet faucet', note: 'Free test tokens, once a day', href: '#' }
     ] };
+  },
+  BuyCard() {
+
+    return {};
   },
   ByChain() {
 
@@ -1144,6 +1512,42 @@ export const DEMO: Record<string, () => any> = {
       : { label, bg: 'transparent', color: 'var(--mv-ink)', border: 'var(--mv-line)' });
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
     return { rows: ruled([{ k: 'Account', v: 'alice.marvii' }, { k: 'It can see', v: 'Your address and balances' }, { k: 'Works from', v: 'This app, the extension or any browser' }]) };
+  },
+  EmptyActivity() {
+
+    return {};
+  },
+  EmptyAgents() {
+
+    return {};
+  },
+  EmptyAssets() {
+
+    return {};
+  },
+  EmptyPositions() {
+
+    return {};
+  },
+  ErrFunds() {
+
+    return {};
+  },
+  ErrOffline() {
+
+    return {};
+  },
+  ErrPasskey() {
+
+    return {};
+  },
+  ErrTx() {
+
+    return {};
+  },
+  FromExchange() {
+
+    return {};
   },
   History() {
 
@@ -1169,6 +1573,18 @@ export const DEMO: Record<string, () => any> = {
       ]
     };
   },
+  HlMove() {
+
+    return {};
+  },
+  Inbox() {
+
+    return {};
+  },
+  Loading() {
+
+    return {};
+  },
   Main() {
 
     const rows = [
@@ -1186,6 +1602,10 @@ export const DEMO: Record<string, () => any> = {
       : { label, bg: 'transparent', color: 'var(--mv-ink)', border: 'var(--mv-line)' });
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
     return { ...{"host": "wallet.marvii.xyz", "title": "Confirm with Face ID", "subHtml": "Use your passkey for alice.marvii", "foot": "Your phone checks your face or fingerprint. It never leaves the device.", "signingHtml": "<div style=\"font-size: 15px; font-weight: 600; margin-top: 4px\">Send 300 USDC to 0x4f1E…9b2C</div>\n<div style=\"font-size: 13px; color: var(--mv-ink2)\">On Base · requested by Protean · one time only</div>"}, };
+  },
+  PasskeyAdd() {
+
+    return {};
   },
   PbActive() {
 
@@ -1462,6 +1882,10 @@ export const DEMO: Record<string, () => any> = {
     d = finder(0, 0) + finder(22, 0) + finder(0, 22) + d;
     return { ...{"qrBox": "0 0 29 29", "label": "Your Base address", "addrHtml": "0x7a3F 91c2 4bE0 d18A<br>55f6 03C9 e2b4 7D10 a9E3", "copy": "0x7a3F91c24bE0d18A55f603C9e2b47D10a9E3", "shareAttrHtml": "", "note": "The same address works on every EVM chain Marvii supports. Only send EVM tokens here."},  qr: d, chains: chip(['NEAR', 'EVM', 'Solana', 'Bitcoin', 'TON'], 1) };
   },
+  Recovery() {
+
+    return {};
+  },
   Scan() {
 
     const chip = (labels, on = 0) => labels.map((label, i) => i === on
@@ -1506,6 +1930,10 @@ export const DEMO: Record<string, () => any> = {
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
     return { ...{"title": "Sent", "secondary": "Share receipt", "bigHtml": "<div style=\"font-size: 30px; font-weight: 700; margin-top: 4px\">25 NEAR</div>\n<div style=\"font-size: 15px; color: var(--mv-ink2); margin-top: 4px\">to bob.near · ≈ $71.50</div>"},  steps: ruled([{"k": "When", "v": "Today, 09:44", "color": "var(--mv-ink)"}, {"k": "Network", "v": "NEAR", "color": "var(--mv-ink)"}, {"k": "Transaction", "v": "8Fq2…kD1x ↗", "color": "var(--mv-iris)"}, {"k": "Gas", "v": "Paid by Marvii", "color": "var(--mv-ink)"}]).map((s) => ({ ...s, vHtml: s.v.replace('&', '&amp;') })) };
   },
+  Settings() {
+
+    return {};
+  },
   Setup1() {
 
     const chip = (labels, on = 0) => labels.map((label, i) => i === on
@@ -1528,7 +1956,11 @@ export const DEMO: Record<string, () => any> = {
       ? { label, bg: 'var(--mv-ink)', color: 'var(--mv-paper)', border: 'var(--mv-ink)' }
       : { label, bg: 'transparent', color: 'var(--mv-ink)', border: 'var(--mv-line)' });
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
-    return { ...{"name": "alice.marvii", "lead": "Your address on each chain is made when you first use it. Gas is on us while you get started.", "cardHtml": "<section style=\"margin-top: 26px; padding: 14px 16px; border-radius: 20px; background: rgba(240,190,85,0.10); border: 1px solid rgba(240,190,85,0.45)\">\n<div style=\"font-size: 15px; font-weight: 600; color: var(--mv-brass)\">Add a second passkey</div>\n<div style=\"font-size: 13px; margin-top: 4px\">If you lose this phone, a second passkey on another device gets you back in.</div>\n<a href=\"#\" style=\"display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600\">Add one now ›</a>\n</section>\n"}, };
+    return { ...{"name": "alice.marvii", "lead": "Your address on each chain is made when you first use it. Gas is on us while you get started.", "cardHtml": "<section style=\"margin-top: 26px; padding: 14px 16px; border-radius: 20px; background: rgba(240,190,85,0.10); border: 1px solid rgba(240,190,85,0.45)\">\n<div style=\"font-size: 15px; font-weight: 600; color: var(--mv-brass)\">Add a second passkey</div>\n<div style=\"font-size: 13px; margin-top: 4px\">If you lose this phone, a second passkey on another device gets you back in.</div>\n<a href=\"#/passkeys\" style=\"display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600\">Add one now ›</a>\n</section>\n"}, };
+  },
+  SignIn() {
+
+    return {};
   },
   Swap() {
  return { ...{"payLabel": "You pay · on NEAR", "payBal": "Balance 182.4 NEAR", "amount": "25", "payTint": "var(--mv-ink)", "payBadge": "N", "paySym": "NEAR", "paySelectHtml": "", "payUsd": "$71.50", "recvLabel": "You receive · on Solana", "recvBal": "Balance 210.00 USDC", "recvAmount": "71.32", "recvTint": "var(--mv-sky)", "recvBadge": "$", "recvSym": "USDC", "recvSelectHtml": "", "recvNote": "To your own Solana address", "submitLabel": "Review swap", "note": "You confirm with your passkey. Nothing leaves your account before that.", "quoteHtml": "<div style=\"display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--mv-line)\"><dt style=\"color: var(--mv-ink2)\">Rate</dt><dd style=\"margin: 0\">1 NEAR = 2.853 USDC</dd></div>\n<div style=\"display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--mv-line)\"><dt style=\"color: var(--mv-ink2)\">Route</dt><dd style=\"margin: 0\">NEAR → Solana, about 40 s</dd></div>\n<div style=\"display: flex; justify-content: space-between; padding: 8px 0\"><dt style=\"color: var(--mv-ink2)\">Minimum received</dt><dd style=\"margin: 0\">70.61 USDC</dd></div>"}, };
@@ -1541,6 +1973,10 @@ export const DEMO: Record<string, () => any> = {
     const ruled = rows => rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' }));
     return { steps: ruled([{"k": "Left NEAR", "v": "09:41:02 ✓", "color": "var(--mv-success)"}, {"k": "Solvers filled it", "v": "09:41:20 ✓", "color": "var(--mv-success)"}, {"k": "Arrived on Solana", "v": "09:41:38 ✓", "color": "var(--mv-success)"}, {"k": "Gas", "v": "Paid by Marvii", "color": "var(--mv-ink)"}]) };
   },
+  SwapExpired() {
+
+    return {};
+  },
   SwapPick() {
 
     const chip = (labels, on = 0) => labels.map((label, i) => i === on
@@ -1552,6 +1988,10 @@ export const DEMO: Record<string, () => any> = {
       ['Arbitrum', 'A', 'var(--mv-sky)', '0'], ['NEAR', 'N', 'var(--mv-ink)', '0'], ['BNB Chain', 'B', 'var(--mv-brass)', '0'], ['Polygon', 'P', 'var(--mv-iris)', '0']
     ].map(([chain, c, tint, bal]) => ({ chain, c, tint, bal: bal === '0' ? '—' : bal, color: bal === '0' ? 'var(--mv-ink2)' : 'var(--mv-ink)' }));
     return { tokens: ruled(rows), chains: chip(['All chains', 'NEAR', 'Ethereum', 'Base', 'Solana', 'Arbitrum', 'More'], 0) };
+  },
+  SwapReview() {
+
+    return {};
   },
   SwapSettings() {
 
@@ -1599,6 +2039,14 @@ export const DEMO: Record<string, () => any> = {
       ])
     };
   },
+  TxDetail() {
+
+    return {};
+  },
+  Update() {
+
+    return {};
+  },
 };
 
 /** The bottom bar from the Main board. */
@@ -1618,4 +2066,4 @@ export const TABBAR = `<nav aria-label="Wallet" style="position: absolute; left:
 </nav>`;
 
 /** Each board's view name (its route, #/<name>). */
-export const VIEWS: Record<string, string> = {"AddFunds": "add", "ByChain": "bychain", "ConnectSite": "connect-site", "History": "activity", "Main": "home", "Passkey": "passkey", "PbActive": "pb-active", "PbAudit": "pb-audit", "PbBiz": "pb-biz", "PbLP": "pb-lp", "PbPerps": "pb-perps", "PbSubs": "pb-subs", "PbTrade": "pb-trade", "PbVote": "pb-vote", "PermDetail": "agent", "PermNew": "perm-new", "PermReview": "perm-review", "PermRevoke": "perm-revoke", "Permissions": "agents", "PlaybookOn": "playbook-on", "Protean": "protean", "ProteanConnect": "protean-connect", "ProteanEditor": "protean-file", "ProteanFiles": "protean-files", "ProteanModels": "protean-models", "ProteanPause": "protean-pause", "ProteanPositions": "protean-positions", "ProteanTrade": "protean-trade", "Protocol": "p-aave", "Receive": "receive", "Scan": "scan", "Search": "search", "Send": "send", "SendDone": "send-done", "Setup1": "setup-1", "Setup2": "setup-2", "Setup3": "setup-3", "Swap": "swap", "SwapDone": "swap-done", "SwapPick": "swap-pick", "SwapSettings": "swap-settings", "Token": "chain-near", "TopUp": "topup"};
+export const VIEWS: Record<string, string> = {"AddFunds": "add", "BuyCard": "buy", "ByChain": "bychain", "ConnectSite": "connect-site", "EmptyActivity": "state-no-activity", "EmptyAgents": "state-no-agents", "EmptyAssets": "state-new-wallet", "EmptyPositions": "state-no-positions", "ErrFunds": "state-not-enough", "ErrOffline": "state-offline", "ErrPasskey": "state-passkey-failed", "ErrTx": "state-tx-failed", "FromExchange": "from-exchange", "History": "activity", "HlMove": "hyperliquid", "Inbox": "requests", "Loading": "state-loading", "Main": "home", "Passkey": "passkey", "PasskeyAdd": "passkeys", "PbActive": "pb-active", "PbAudit": "pb-audit", "PbBiz": "pb-biz", "PbLP": "pb-lp", "PbPerps": "pb-perps", "PbSubs": "pb-subs", "PbTrade": "pb-trade", "PbVote": "pb-vote", "PermDetail": "agent", "PermNew": "perm-new", "PermReview": "perm-review", "PermRevoke": "perm-revoke", "Permissions": "agents", "PlaybookOn": "playbook-on", "Protean": "protean", "ProteanConnect": "protean-connect", "ProteanEditor": "protean-file", "ProteanFiles": "protean-files", "ProteanModels": "protean-models", "ProteanPause": "protean-pause", "ProteanPositions": "protean-positions", "ProteanTrade": "protean-trade", "Protocol": "p-aave", "Receive": "receive", "Recovery": "recovery", "Scan": "scan", "Search": "search", "Send": "send", "SendDone": "send-done", "Settings": "settings", "Setup1": "setup-1", "Setup2": "setup-2", "Setup3": "setup-3", "SignIn": "sign-in", "Swap": "swap", "SwapDone": "swap-done", "SwapExpired": "state-quote-expired", "SwapPick": "swap-pick", "SwapReview": "swap-review", "SwapSettings": "swap-settings", "Token": "chain-near", "TopUp": "topup", "TxDetail": "tx", "Update": "update"};

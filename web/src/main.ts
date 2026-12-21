@@ -486,7 +486,8 @@ async function backToWallet() {
  *  permission…) show the mockup's own data until each is built. Screens
  *  with live data, and ones where mockup data could mislead (an address,
  *  a send), are drawn from the wallet instead. */
-const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
+// Screens never shown with mockup data in real mode: they hold real addresses or sign.
+const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey', 'from-exchange'];
 function mockupScreens() {
   const have = new Set(Array.from(document.querySelectorAll<HTMLElement>('.view')).map((v) => v.dataset.view));
   const html = Object.entries(VIEWS)
@@ -847,7 +848,7 @@ function drawAddFunds() {
   const box = document.getElementById('add-screen');
   if (!box) return;
   const off = 'data-off title="Not available yet"';
-  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/add', '#/receive', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
+  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/buy', '#/receive', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
   box.innerHTML = SCREENS.AddFunds({ ways });
 }
 
