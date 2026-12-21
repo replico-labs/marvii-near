@@ -74,3 +74,21 @@ export async function signChallenge(pk: Passkey, challengeHex: string) {
     signature: hex(r.signature),
   };
 }
+
+/** Asks for any Marvii passkey this device has (a synced one included) and
+ *  returns its credential ID with the signature parts, so the caller can
+ *  recover the public key and find its wallet. */
+export async function discoverPasskey() {
+  checkDomain();
+  const cred = (await navigator.credentials.get({
+    publicKey: { rpId: RP_ID, challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: 'required' },
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new Error('Cancelled');
+  const r = cred.response as AuthenticatorAssertionResponse;
+  return {
+    credentialId: b64url(cred.rawId),
+    authenticatorData: hex(r.authenticatorData),
+    clientDataJSON: new TextDecoder().decode(r.clientDataJSON),
+    signature: hex(r.signature),
+  };
+}

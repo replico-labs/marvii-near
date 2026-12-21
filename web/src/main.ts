@@ -5,7 +5,8 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './style.css';
 import init, * as core from './core/core.js';
-import { createPasskey, onPasskeyDomain, RP_ID, signChallenge, type Passkey } from './passkey';
+import { createPasskey, discoverPasskey, onPasskeyDomain, RP_ID, signChallenge, type Passkey } from './passkey';
+import { recoverKeys } from './recover';
 import { RELAYER, account, formatNear, relayer, setRpc, view, type Config } from './near';
 import { hasHistory, history, type HistoryItem } from './history';
 import { DEMO, SCREENS, VIEWS } from './screens';
@@ -606,7 +607,7 @@ async function backToWallet() {
  *  with live data, and ones where mockup data could mislead (an address,
  *  a send), are drawn from the wallet instead. */
 // Screens never shown with mockup data in real mode: they hold real addresses or sign.
-const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey', 'from-exchange'];
+const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
 function mockupScreens() {
   const have = new Set(Array.from(document.querySelectorAll<HTMLElement>('.view')).map((v) => v.dataset.view));
   const html = Object.entries(VIEWS)
@@ -752,11 +753,14 @@ function start() {
 <span style="font-size: 13px; color: var(--mv-ink2)">Wallet name · optional</span>
 <div style="display: flex; align-items: baseline; margin-top: 4px"><input id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice" style="width: 52px; background: none; border: 0; color: var(--mv-ink); font: 600 18px 'Geist Variable', sans-serif; outline: none; padding: 0"><span style="font-size: 18px; color: var(--mv-ink2)">.${esc(cfg.names)}</span><span id="name-note" style="margin-left: auto; font-size: 13px; color: var(--mv-ink2)"></span></div>
 </label>` : '',
-  })}</section>`);
+  })}</section>
+    <section class="screen on" id="sign-in" hidden>${SCREENS.SignIn({})}</section>`);
   const show = (n: number) => {
     document.getElementById('setup-1')!.hidden = n !== 1;
     document.getElementById('setup-2')!.hidden = n !== 2;
+    document.getElementById('sign-in')!.hidden = n !== 0;
   };
+  signInPage(() => show(1));
   const tap = (id: string, fn: () => void) => {
     document.getElementById(id)!.onclick = (e) => {
       e.preventDefault();
@@ -765,9 +769,7 @@ function start() {
   };
   tap('to-create', () => show(2));
   tap('setup-back', () => show(1));
-  tap('have-one', () => {
-    document.getElementById('have-one')!.textContent = 'Open Marvii in the browser where you made it';
-  });
+  tap('have-one', () => (onDomain ? show(0) : void (document.getElementById('have-one')!.textContent = `Open https://${RP_ID} to sign in`)));
   const nameInput = document.getElementById('name') as HTMLInputElement | null;
   const note = document.getElementById('name-note');
   if (nameInput && note) {
@@ -833,6 +835,58 @@ function start() {
     } catch (e) {
       busy(null);
       status(String((e as Error).message ?? e), 'error');
+    }
+  };
+}
+
+/** Sign in with a passkey made on another device (synced by iCloud Keychain,
+ *  Google Password Manager or a password manager): the passkey signs, the
+ *  page recovers its public key and finds the wallet it owns on-chain. */
+function signInPage(back: () => void) {
+  const box = document.getElementById('sign-in')!;
+  const backLink = box.querySelector<HTMLAnchorElement>('a[aria-label="Back"]')!;
+  backLink.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    back();
+  };
+  const go = Array.from(box.querySelectorAll<HTMLAnchorElement>('a')).find((a) => a.textContent === 'Use my passkey')!;
+  go.insertAdjacentHTML('beforebegin', '<div class="status page-status" style="text-align: center; margin: 0 0 10px"></div>');
+  const st = box.querySelector<HTMLElement>('.page-status')!;
+  go.onclick = async (e) => {
+    e.preventDefault();
+    st.className = 'status page-status';
+    st.textContent = '';
+    try {
+      const a = await discoverPasskey();
+      busy('Finding your wallet…');
+      const keys = await recoverKeys(a.authenticatorData, a.clientDataJSON, a.signature);
+      const exts = [cfg.extension, ...(cfg.known_extensions ?? []).filter((x) => x !== cfg.extension)];
+      let found: { publicKey: string; wallet: string } | null = null;
+      for (const publicKey of keys) {
+        for (const ext of exts) {
+          const id = core.wallet_account_id(cfg.wallet_code_hash, publicKey, ext);
+          if (await account(id)) {
+            found = { publicKey, wallet: id };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!found) throw new Error('No Marvii wallet belongs to this passkey here. Check you picked the right one, or create a wallet.');
+      pk = { credentialId: a.credentialId, publicKey: found.publicKey };
+      wallet = found.wallet;
+      store.passkey = { ...pk, wallet } as Passkey;
+      touch();
+      busy('Opening your wallet…');
+      await backToWallet();
+      busy(null);
+      watchIdle();
+    } catch (err) {
+      busy(null);
+      const m = String((err as Error).message ?? err);
+      st.className = 'status page-status error';
+      st.textContent = /cancel|not allowed|abort/i.test(m) ? 'No passkey was chosen. Try again.' : m;
     }
   };
 }
@@ -968,8 +1022,8 @@ function drawReceive() {
   if (evm) {
     const nets = [...EVM_CHAINS.map((c) => ({ icon: `chain-${c.id}`, name: c.name })), { icon: 'chain-998', name: 'Hyperliquid' }];
     box.insertAdjacentHTML('beforeend', `<div class="recv-nets-title">You can receive on all ${nets.length} of these${test ? ' test networks' : ''}</div>
-      <ul class="recv-nets">${nets.map((n) => `<li><span class="recv-net-logo" aria-hidden="true">${ICONS[n.icon] ? svgCopy(ICONS[n.icon]) : ''}</span>${esc(n.name)}</li>`).join('')}</ul>
-      <p class="recv-nets-note">Hyperliquid: funds sent to this address there land in your spot balance.</p>`);
+      <ul class="recv-nets">${nets.map((n) => `<li>${n.name === 'Hyperliquid' ? '<a href="#/hyperliquid">' : ''}<span class="recv-net-logo" aria-hidden="true">${ICONS[n.icon] ? svgCopy(ICONS[n.icon]) : ''}</span>${esc(n.name)}${n.name === 'Hyperliquid' ? ' ›</a>' : ''}</li>`).join('')}</ul>
+      <p class="recv-nets-note">Hyperliquid: funds sent to this address there land in your spot balance. <a href="#/hyperliquid">Open Hyperliquid</a></p>`);
   }
   const sh = document.getElementById('share');
   if (sh) sh.onclick = (e) => {
@@ -978,12 +1032,59 @@ function drawReceive() {
   };
 }
 
+/** From an exchange (the FromExchange board): pick what you're sending, get
+ *  your own address for its network, and what to choose on the exchange. */
+let exPick = 0;
+function drawFromExchange() {
+  const box = document.getElementById('exchange-screen');
+  if (!box) return;
+  const evmId = (n: number) => `chain-${n}`;
+  const opts: { sym: string; net: string; id: string }[] = [
+    { sym: 'NEAR', net: 'NEAR', id: 'chain-near' },
+    { sym: 'USDC', net: 'Base', id: evmId(84532) },
+    { sym: 'ETH', net: 'Base', id: evmId(84532) },
+    { sym: 'USDC', net: 'Arbitrum', id: evmId(421614) },
+    { sym: 'ETH', net: 'Ethereum', id: evmId(11155111) },
+    { sym: 'USDC', net: 'Solana', id: 'chain-solana' },
+    { sym: 'SOL', net: 'Solana', id: 'chain-solana' },
+    { sym: 'BTC', net: 'Bitcoin', id: 'chain-bitcoin' },
+    ...chainList
+      .filter(([id]) => !['chain-near', 'chain-solana', 'chain-bitcoin'].includes(id) && !EVM_CHAINS.some((c) => evmId(c.id) === id))
+      .map(([id, name]) => ({ sym: natives[id]?.sym.toUpperCase() || name, net: name, id })),
+  ].filter((o) => chainList.some(([id]) => id === o.id));
+  if (exPick >= opts.length) exPick = 0;
+  const o = opts[exPick];
+  const d = o ? deposits[o.id] : undefined;
+  const addr = o?.id === 'chain-near' ? d?.name ?? d?.address ?? '' : d?.address ?? '';
+  const testnet = cfg.chain_id !== 'mainnet';
+  const step = (t: string) => `<div style="margin: 20px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2)">${t}</div>`;
+  box.innerHTML = `${UI.head('From an exchange', '#/add')}
+<p style="margin: 12px 4px 0; font-size: 15px; color: var(--mv-ink2)">Withdraw from your exchange to your own Marvii address.</p>
+${testnet ? UI.notice('This wallet is on testnet', 'Exchanges send real coins. Don’t withdraw from an exchange to a testnet wallet: use a faucet or another testnet wallet instead. This page shows how it will work on mainnet.') : ''}
+${step('1 · What you’re sending')}
+<div class="ex-opts">${opts.map((x, i) => `<button type="button" class="ex-opt" data-ex="${i}" aria-pressed="${i === exPick}">${coinLogo(x.sym, x.net, 22)}${esc(x.sym)} · ${esc(x.net)}</button>`).join('')}</div>
+${step('2 · Paste this address on the exchange')}
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="font-size: 13px; color: var(--mv-ink2)">Your ${esc(o?.net ?? '')} ${o?.id === 'chain-near' && d?.name ? 'name' : 'address'}</div>
+<div style="margin-top: 6px; font-family: 'Geist Mono Variable', monospace; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere">${addr ? esc(addr) : 'Loading your address…'}</div>
+${addr ? `<div style="display: flex; gap: 8px; margin-top: 12px"><a href="#" data-copy="${esc(addr)}" class="ex-act">Copy</a><a href="#/receive" data-deposit="${esc(o!.id)}" class="ex-act">Show QR</a></div>` : ''}
+</section>
+${step('3 · On the exchange, choose')}
+${UI.card(UI.row('Network', esc(o?.net ?? '')) + UI.row('Memo or tag', 'Not needed', { last: true }))}
+${UI.notice(`Pick ${esc(o?.net ?? '')} on the exchange`, `Sending ${esc(o?.sym ?? '')} on a different network to this address can lose it.`, 'iris')}
+<div style="margin: 20px 0 28px"><a href="#/" class="board-link" style="margin: 0; background: var(--mv-iris); color: var(--mv-paper)">Done, I’ve sent it</a><p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">It shows on Assets when it lands, usually within minutes.</p></div>`;
+  box.querySelectorAll<HTMLElement>('[data-ex]').forEach((b) => (b.onclick = () => {
+    exPick = Number(b.dataset.ex);
+    drawFromExchange();
+  }));
+}
+
 /** Add funds (the AddFunds board): the ways in, with the ones not built yet greyed. */
 function drawAddFunds() {
   const box = document.getElementById('add-screen');
   if (!box) return;
   const off = 'data-off title="Not available yet"';
-  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/buy', '#/receive', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
+  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/buy', '#/from-exchange', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
   box.innerHTML = SCREENS.AddFunds({ ways });
 }
 
@@ -1223,6 +1324,135 @@ function coinTint(sym: string) {
   return COIN_TINTS[sym] ?? TINT_CYCLE[[...sym].reduce((n, c) => n + c.charCodeAt(0), 0) % TINT_CYCLE.length];
 }
 
+// ---- Account pages: Settings, Passkeys, Recovery, Update (real data) ----
+
+/** Old extensions the wallet can move from, once moveCard has looked. */
+let updateFrom: string[] = [];
+/** Pieces in the boards' own style, for pages drawn from live data. */
+const UI = {
+  head: (title: string, back: string) => `<header style="display: flex; align-items: center; gap: 12px; height: 48px">
+<a href="${back}" aria-label="Back" style="width: 44px; height: 44px; border-radius: 50%; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); display: flex; align-items: center; justify-content: center; flex: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 20px; font-weight: 600">${esc(title)}</h1></header>`,
+  label: (t: string) => `<div style="margin: 22px 0 8px; font-size: 13px; font-weight: 600; color: var(--mv-ink2); text-transform: uppercase; letter-spacing: 0.06em">${esc(t)}</div>`,
+  card: (inner: string) => `<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 4px 16px">${inner}</section>`,
+  /** A row: label and value; a link when `href` is given. */
+  row: (k: string, v: string, o: { href?: string; color?: string; last?: boolean; mono?: boolean } = {}) => {
+    const st = `display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; font-size: 14px; border-bottom: ${o.last ? '0' : '1px solid var(--mv-line)'}; color: var(--mv-ink)`;
+    const val = `<span style="font-weight: 600; text-align: right; color: ${o.color ?? 'var(--mv-ink)'}${o.mono ? "; font-family: 'Geist Mono Variable', monospace; font-size: 13px" : ''}">${v}${o.href ? ' <span style="color: var(--mv-ink2); font-weight: 400">›</span>' : ''}</span>`;
+    return o.href ? `<a href="${o.href}" style="${st}"><span style="color: var(--mv-ink2)">${esc(k)}</span>${val}</a>` : `<div style="${st}"><span style="color: var(--mv-ink2)">${esc(k)}</span>${val}</div>`;
+  },
+  notice: (title: string, body: string, tone: 'brass' | 'iris' = 'brass') => {
+    const rgb = tone === 'brass' ? '240,190,85' : '149,142,255';
+    return `<section style="margin-top: 14px; padding: 14px 16px; border-radius: 20px; background: rgba(${rgb},0.10); border: 1px solid rgba(${rgb},0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-${tone})">${title}</div><div style="font-size: 13px; margin-top: 4px; line-height: 1.45">${body}</div></section>`;
+  },
+  button: (label: string, id: string, off = false) =>
+    `<button type="button" id="${id}" ${off ? 'disabled' : ''} class="board-btn">${esc(label)}</button>`,
+};
+
+function drawAccount() {
+  const readonly = document.body.classList.contains('readonly');
+  const net = cfg.chain_id === 'mainnet' ? 'mainnet' : 'testnet';
+  const name = deposits['chain-near']?.name ?? short(wallet);
+  const set = document.getElementById('settings-screen');
+  if (set) {
+    set.innerHTML = `${UI.head('Account', '#/')}
+<section style="margin-top: 16px; display: flex; align-items: center; gap: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="width: 52px; height: 52px; border-radius: 50%; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; font-size: 22px">${esc(name[0].toLowerCase())}</div>
+<div style="flex: 1; min-width: 0"><div style="font-size: 18px; font-weight: 700; overflow-wrap: anywhere">${esc(name)}</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">${readonly ? 'Viewing only' : 'Owned by your passkey'} · NEAR ${net}</div></div>
+</section>
+${UI.label('Security')}${UI.card(
+  UI.row('Passkeys', readonly ? '—' : '1 on this wallet', { href: '#/passkeys' }) +
+  UI.row('Recovery', 'Not yet', { href: '#/recovery', color: 'var(--mv-brass)' }) +
+  UI.row('Lock after', `${LOCK_MS / 60000} minutes away`, { last: true }))}
+${UI.label('Wallet')}${UI.card(
+  UI.row('Your addresses', `${chainList.length} chains`, { href: '#/bychain' }) +
+  UI.row('Marvii version', updateFrom.length ? 'Update ready' : 'Up to date', { href: '#/update', color: updateFrom.length ? 'var(--mv-iris)' : undefined }) +
+  UI.row('Network', cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet') +
+  UI.row('Currency', 'USD', { last: true }))}
+${UI.label('About this wallet')}${UI.card(
+  UI.row('Account', esc(short(wallet)), { mono: true }) +
+  UI.row('Extension', esc(short(cfg.extension)), { mono: true, last: true }))}
+${readonly ? '' : `<div style="margin: 24px 0 28px; text-align: center"><button type="button" id="sign-out" class="link-btn" style="color: var(--mv-warning)">Sign out of this browser</button><p style="margin: 8px 0 0; font-size: 13px; color: var(--mv-ink2)">Your wallet stays on-chain. Sign back in with your passkey.</p></div>`}`;
+    drawPriceSetting();
+    const out = document.getElementById('sign-out');
+    if (out) out.onclick = () => {
+      if (!window.confirm('Sign out of this browser? You can sign back in with your passkey.')) return;
+      store.passkey = null;
+      location.hash = '#/';
+      location.reload();
+    };
+  }
+  const keys = document.getElementById('passkeys-screen');
+  if (keys) {
+    keys.innerHTML = `${UI.head('Passkeys', '#/settings')}
+${UI.label('On your wallet now')}
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--mv-line); display: flex; align-items: center; justify-content: center; color: var(--mv-iris)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4"/><path d="M11 11l9 9M16 16l2-2M19 19l2-2"/></svg></div>
+<div style="flex: 1; min-width: 0"><div style="font-size: 16px; font-weight: 600">Your passkey</div><div style="font-size: 13px; color: var(--mv-ink2); overflow-wrap: anywhere">${readonly ? 'Not shown in a read-only view' : `Saved for ${esc(RP_ID)} · ID …${esc((pk?.credentialId ?? '').slice(-6))}`}</div></div>
+${readonly ? '' : '<span style="font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(60,201,138,0.16); color: var(--mv-success); font-weight: 600">In use</span>'}
+</section>
+${UI.notice('One passkey per wallet for now', `A second passkey comes with the next wallet version. Your passkey already syncs: in iCloud Keychain, Google Password Manager or 1Password it’s on your other devices too. To use it there, open ${esc(RP_ID)} and choose “I already have one”.`)}`;
+  }
+  const rec = document.getElementById('recovery-screen');
+  if (rec) {
+    rec.innerHTML = `${UI.head('Recovery', '#/settings')}
+<p style="margin: 16px 0 0; font-size: 15px; color: var(--mv-ink2); line-height: 1.45">If you lose every passkey, people you trust will be able to let you in again, after a waiting period you can cancel.</p>
+${UI.notice('Not available yet', 'Guardian recovery comes with the next wallet version. Until then, your backup is your password manager: keep your passkey in iCloud Keychain, Google Password Manager or 1Password so it survives losing this phone.')}`;
+  }
+  const up = document.getElementById('update-screen');
+  if (up) {
+    const ready = updateFrom.length > 0;
+    up.innerHTML = `${UI.head('Update Marvii', '#/settings')}
+<div style="width: 76px; height: 76px; margin: 36px auto 0; border-radius: 50%; background: ${ready ? 'rgba(149,142,255,0.16)' : 'rgba(60,201,138,0.16)'}; color: ${ready ? 'var(--mv-iris)' : 'var(--mv-success)'}; font-size: 36px; font-weight: 700; display: flex; align-items: center; justify-content: center">${ready ? '↑' : '✓'}</div>
+<h2 style="margin: 18px 0 0; text-align: center; font-size: 24px; font-weight: 700">${ready ? 'A new version is ready' : 'You’re up to date'}</h2>
+<p style="margin: 6px 20px 0; text-align: center; font-size: 15px; color: var(--mv-ink2)">${ready ? 'It gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. Your address and funds stay exactly the same.' : 'This page tells you when a new version is ready.'}</p>
+${UI.label(ready ? 'What changes' : 'Your version')}${UI.card(
+  (ready ? UI.row('Now', esc(updateFrom.join(', ')), { mono: true }) + UI.row('After', esc(cfg.extension), { mono: true }) + UI.row('Your agents', 'Add them again after', { last: true })
+         : UI.row('Extension', esc(short(cfg.extension)), { mono: true, last: true })))}
+${ready && !readonly ? `<div style="margin-top: 20px">${UI.button('Update with passkey', 'update-go')}</div>` : ''}`;
+    const go = document.getElementById('update-go');
+    if (go) go.onclick = () => document.getElementById('move')?.click();
+  }
+}
+
+/** A piece of a board, drawn with the board's own markup: the last element
+ *  matching `sel` whose text includes `text` (or the last match). */
+function boardPart(board: string, sel: string, text = ''): string {
+  const t = document.createElement('div');
+  t.innerHTML = SCREENS[board](DEMO[board]());
+  const all = Array.from(t.querySelectorAll<HTMLElement>(sel)).filter((e) => !text || e.textContent?.includes(text));
+  return all[all.length - 1]?.outerHTML ?? '';
+}
+/** The board's skeleton rows, while a list loads. */
+const skeleton = () => `<div class="skel">${boardPart('Loading', 'section')}</div>`;
+
+/** "Can't reach the network" (the ErrOffline board), shown while offline. */
+function offlineBanner(): string {
+  if (navigator.onLine) return '';
+  const t = document.createElement('div');
+  t.innerHTML = boardPart('ErrOffline', 'section', 'reach the network');
+  const sec = t.firstElementChild as HTMLElement | null;
+  if (!sec) return '';
+  sec.id = 'offline-banner';
+  const body = sec.children[1];
+  if (body) body.textContent = 'Showing what was last loaded. Sending and swapping wait until it’s back.';
+  sec.querySelector('a')?.setAttribute('id', 'offline-retry');
+  return sec.outerHTML;
+}
+addEventListener('offline', () => renderAssets());
+addEventListener('online', () => {
+  document.getElementById('offline-banner')?.remove();
+  if (wallet) backToWallet().catch(() => {});
+});
+document.addEventListener('click', (e) => {
+  if (!(e.target as HTMLElement).closest?.('#offline-retry')) return;
+  e.preventDefault();
+  if (navigator.onLine) {
+    document.getElementById('offline-banner')?.remove();
+    backToWallet().catch(() => {});
+  }
+});
+
 /** The Assets screen (the Main board), drawn again whenever a balance arrives. */
 function renderAssets() {
   const box = document.getElementById('home-screen');
@@ -1240,8 +1470,18 @@ function renderAssets() {
       usd: usd !== undefined ? fmtUsd(usd) : showPrices() ? 'No price' : 'Test coin', move: '', moveColor: 'var(--mv-ink2)',
     };
   });
+  // Hyperliquid isn't a chain row: its spot and perps balances get their own.
+  const hlUsd = hl ? hl.spot + Number(hl.perps.marginSummary?.accountValue ?? 0) : 0;
+  if (hl && (hlUsd > 0 || hl.coreHype > 0)) {
+    rows.push({
+      href: '#/hyperliquid', sym: 'HYPE', badge: 'H', tint: 'var(--mv-success)', name: 'Hyperliquid',
+      amount: `${hlUsd.toFixed(2)} USDC${hl.coreHype > 0 ? ` + ${Number(hl.coreHype.toFixed(4))} HYPE` : ''}`, chain: 'spot and perps',
+      usd: showPrices() ? fmtUsd(hlUsd + hl.coreHype * (prices.HYPE ?? 0)) : 'Test coin', move: '', moveColor: 'var(--mv-ink2)',
+    });
+  }
   if (!rows.length) rows.push({ href: '#/', sym: '', badge: '·', tint: 'var(--mv-line)', name: loading ? 'Loading balances…' : 'Nothing here yet', amount: loading ? `${loading} chains to go` : 'Add funds to get started', chain: 'Marvii', usd: '', move: '', moveColor: '' });
   const vals = chainList.map(([id]) => usdOf(id)).filter((v): v is number => v !== undefined);
+  if (hl && showPrices()) vals.push(hlUsd + hl.coreHype * (prices.HYPE ?? 0));
   const name = deposits['chain-near']?.name ?? short(wallet);
   const parts = document.getElementById('home-parts')!;
   // Keep the cards that other code fills (waiting requests, the update offer).
@@ -1259,6 +1499,12 @@ function renderAssets() {
         : '<span class="price-note">Test coins have no value</span> <button type="button" class="price-toggle" data-prices="1">Show mainnet prices</button>',
     assets: rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' })),
   });
+  // Nothing held: the EmptyAssets board's card; still loading: skeleton rows.
+  if (rows.length === 1 && rows[0].href === '#/') {
+    const list = Array.from(box.querySelectorAll('section')).find((x) => x.textContent?.includes(rows[0].name));
+    if (list) list.outerHTML = loading ? skeleton() : boardPart('EmptyAssets', 'section', 'wallet is ready');
+  }
+  box.firstElementChild?.insertAdjacentHTML('afterend', offlineBanner());
   // The portfolio chart under the headline, once prices show.
   if (showPrices() && held.length) {
     const pts = portfolioSeries();
@@ -1367,6 +1613,48 @@ function whenText(t: number): string {
 const ACT_KINDS = ['All', 'Sent', 'Received', 'Swaps', 'Agents'];
 const actKind = (l: string) => (/^sent/i.test(l) ? 'Sent' : /^received/i.test(l) ? 'Received' : humanLabel(l) === 'Swap' || /swap/i.test(l) ? 'Swaps' : 'Other');
 let activityItems: (HistoryItem & { chain: string })[] = [];
+/** The transaction the Transaction page shows (the TxDetail board). */
+let shownTx: (HistoryItem & { chain?: string }) | null = null;
+// Tapping a transaction in Activity or on a chain's page opens its page here;
+// the explorer is one tap further.
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest?.<HTMLAnchorElement>('#activity-screen a[target="_blank"], .chain-top a[target="_blank"]');
+  if (!a || e.metaKey || e.ctrlKey) return;
+  const href = a.getAttribute('href');
+  const fromChain = a.closest('.view')?.getAttribute('data-view') ?? '';
+  const t = activityItems.find((x) => x.link === href)
+    ?? (() => {
+      const h = chainHist[fromChain];
+      const x = Array.isArray(h) ? h.find((y) => y.link === href) : undefined;
+      return x ? { ...x, chain: chainList.find(([id]) => id === fromChain)?.[1] ?? '' } : undefined;
+    })();
+  if (!t) return;
+  e.preventDefault();
+  shownTx = t;
+  location.hash = '#/tx';
+});
+function drawTx() {
+  const box = document.getElementById('tx-screen');
+  if (!box) return;
+  const t = shownTx;
+  if (!t) {
+    box.innerHTML = `${UI.head('Transaction', '#/activity')}<p style="margin: 24px 4px; color: var(--mv-ink2)">Open a transaction from Activity to see it here.</p>`;
+    return;
+  }
+  const bad = t.ok === false;
+  box.innerHTML = `${UI.head('Transaction', '#/activity')}
+<section style="text-align: center; padding-top: 28px">
+<div style="width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: ${bad ? 'rgba(255,107,94,0.16)' : 'rgba(60,201,138,0.16)'}; color: ${bad ? 'var(--mv-warning)' : 'var(--mv-success)'}; font-size: 28px; font-weight: 700; display: flex; align-items: center; justify-content: center">${bad ? '✕' : '✓'}</div>
+<div style="margin-top: 14px; font-size: 22px; font-weight: 700; padding: 0 12px">${esc(humanLabel(t.label))}</div>
+<div style="margin-top: 4px; font-size: 14px; color: ${bad ? 'var(--mv-warning)' : 'var(--mv-ink2)'}">${bad ? 'Failed' : 'Done'}${t.chain ? ` · ${esc(t.chain)}` : ''}</div>
+</section>
+${UI.label('Details')}${UI.card(
+  UI.row('When', t.time ? esc(new Date(t.time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })) : '—') +
+  UI.row('Network', esc(t.chain || '—')) +
+  UI.row('Status', bad ? 'Failed' : 'Confirmed', { color: bad ? 'var(--mv-warning)' : 'var(--mv-success)' }) +
+  UI.row('Transaction', esc(t.hash.length > 16 ? short(t.hash) : t.hash), { mono: true, last: true }))}
+${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener" class="board-link">View on explorer ↗</a>` : ''}`;
+}
 let activityLoading = false;
 async function loadActivity() {
   if (Date.now() - activityAt < 60000 && activityItems.length) return drawActivity();
@@ -1400,7 +1688,7 @@ function drawActivity() {
   const icon: Record<string, string> = { Received: '↓', Sent: '↑', Swaps: '⇄', Other: '✓' };
   box.innerHTML = SCREENS.History({
     filters: ACT_KINDS.map((label) => ({ label, ...chipStyle(label === activityChain) })),
-    emptyHtml: shown.length ? '' : `<p style="margin: 18px 4px; color: var(--mv-ink2); font-size: 14px">${activityLoading ? 'Loading…' : 'Nothing yet.'}</p>`,
+    emptyHtml: shown.length ? '' : activityLoading ? skeleton() : activityItems.length ? `<p style="margin: 18px 4px; color: var(--mv-ink2); font-size: 14px">Nothing of this kind yet.</p>` : boardPart('EmptyActivity', 'section', 'No activity yet'),
     days: [...groups].map(([d, items]) => ({
       day: d,
       items: items.map((t, i) => {
@@ -1611,6 +1899,7 @@ function sendPage(id: string) {
   const hint = document.getElementById('to-hint')!;
   const usdEl = f.querySelectorAll('section')[1]?.children[1] as HTMLElement | undefined;
   const ctx2d = document.createElement('canvas').getContext('2d');
+  let over = false;
   const paint = () => {
     const sym = symNow();
     const [badge, info] = [tokenCard.children[0] as HTMLElement, tokenCard.children[1] as HTMLElement];
@@ -1634,6 +1923,17 @@ function sendPage(id: string) {
     const n = Number(amt.value);
     const u = unitUsd();
     if (usdEl) usdEl.textContent = u !== undefined && n > 0 ? `≈ ${fmtUsd(n * u)}${borrowedPrices() ? ' at mainnet prices' : ''}` : !showPrices() && n > 0 ? 'Test coin, no value' : '\u00a0';
+    // More than the balance (the ErrFunds board): say by how much, hold Review.
+    const have = Number(balNow().replace(/,/g, ''));
+    over = Number.isFinite(have) && balNow() !== '' && n > have;
+    amt.parentElement!.style.color = over ? 'var(--mv-warning)' : '';
+    amt.style.color = over ? 'var(--mv-warning)' : 'var(--mv-ink)';
+    if (usdEl) {
+      usdEl.style.color = over ? 'var(--mv-warning)' : '';
+      usdEl.style.fontWeight = over ? '600' : '';
+      if (over) usdEl.textContent = `${Number((n - have).toPrecision(8))} ${sym} more than you have`;
+    }
+    f.querySelectorAll<HTMLElement>('[data-submit]').forEach((b) => (b.style.opacity = over ? '0.45' : ''));
     const known = recent.includes(to.value.trim());
     hint.textContent = known ? 'Sent before from this device' : `An address on ${name}`;
     hint.style.color = known ? 'var(--mv-success)' : 'var(--mv-ink2)';
@@ -1668,7 +1968,13 @@ function sendPage(id: string) {
       paint();
     }
   };
-  f.addEventListener('submit', () => {
+  f.addEventListener('submit', (e) => {
+    if (over) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      amt.focus();
+      return;
+    }
     lastSend = { amount: amt.value.trim(), sym: symNow(), to: to.value.trim(), chain: name, id };
   }, true);
 }
@@ -1846,6 +2152,12 @@ function route() {
     if (v?.dataset.view === 'bychain') drawByChain();
     if (v?.dataset.view === 'receive') drawReceive();
     if (v?.dataset.view === 'hyperliquid') drawHl();
+    if (['settings', 'passkeys', 'recovery', 'update'].includes(v?.dataset.view ?? '')) drawAccount();
+    if (v?.dataset.view === 'requests') drawInbox();
+    if (v?.dataset.view === 'perm-review') drawReview();
+    if (v?.dataset.view === 'tx') drawTx();
+    if (v?.dataset.view === 'from-exchange') drawFromExchange();
+    if (v?.dataset.view === 'swap-review') drawSwapReview();
   }
   markTab(v?.dataset.view ?? 'home');
   markView(v?.dataset.view ?? 'home');
@@ -2370,6 +2682,8 @@ async function moveCard() {
   if (have.includes(cfg.extension)) return;
   const old = have.filter((e) => (cfg.known_extensions ?? []).includes(e));
   if (!old.length) return;
+  updateFrom = old;
+  drawAccount();
   document.getElementById('move-card')!.hidden = false;
   document.getElementById('move')!.onclick = () => confirm(core.extension_move_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.extension, JSON.stringify(old)));
 }
@@ -2402,6 +2716,7 @@ async function hlCard() {
     hype: (toCore, preset) => hypeForm(toCore, toCore ? Number(fmtUnits(BigInt(evmHype), 18)) : coreHype, preset),
   };
   drawHl();
+  renderAssets();
   const card = document.getElementById('hl-card');
   if (!card) return;
   if (!usdc && !hype && evmHype === 0n && Number(perps.marginSummary?.accountValue ?? 0) === 0) return; // nothing on Hyperliquid
@@ -2619,6 +2934,32 @@ ${row('On HyperEVM', `${esc(String(Number(h.evmHype.toFixed(4))))} HYPE`, readon
 
 type IntentsToken = { asset: string; symbol: string; chain: string; decimals: number; price: number };
 
+/** The last quote Swap got, for the review page. */
+let lastQuote: { a: IntentsToken; b: IntentsToken; amountIn: string; out: string; rows: [string, string][]; at: number } | null = null;
+const QUOTE_TTL = 60_000;
+/** Swap review (the SwapReview board; the SwapExpired board once it's old). */
+function drawSwapReview() {
+  const box = document.getElementById('swap-review-screen');
+  if (!box) return;
+  const q = lastQuote;
+  if (!q) {
+    box.innerHTML = `${UI.head('Review swap', '#/swap')}<p style="margin: 24px 4px; color: var(--mv-ink2)">Get a quote on Swap first.</p>`;
+    return;
+  }
+  const old = Date.now() - q.at > QUOTE_TTL;
+  const side = (label: string, t: IntentsToken, amount: string) => `<div style="display: flex; align-items: center; gap: 12px; padding: 14px 0">${coinLogo(t.symbol, intentsChain(t.chain), 40)}<div style="flex: 1"><div style="font-size: 13px; color: var(--mv-ink2)">${label} · on ${esc(intentsChain(t.chain))}</div><div style="font-size: 22px; font-weight: 700">${esc(amount)} ${esc(t.symbol)}</div></div></div>`;
+  box.innerHTML = `${UI.head('Review swap', '#/swap')}
+<section style="margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 2px 16px">
+${side('You pay', q.a, q.amountIn)}<div style="border-top: 1px solid var(--mv-line)"></div>${side('You receive', q.b, q.out)}
+</section>
+<div style="margin-top: 10px"></div>${UI.card(q.rows.map(([k, v], i) => UI.row(k, v, { last: i === q.rows.length - 1 })).join(''))}
+${old
+  ? UI.notice('This quote expired', 'Prices move. Get a new quote before you swap.')
+  : UI.notice('Swaps aren’t live yet', 'Running a swap needs your funds in NEAR Intents first, which this wallet doesn’t do yet. This is the real price a solver offered just now.', 'iris')}
+<div style="margin: 20px 0 28px">${old ? '<a href="#/swap" class="board-link" style="margin: 0; background: var(--mv-iris); color: var(--mv-paper)">Get a new quote</a>' : UI.button('Swap with passkey', 'swap-go', true)}
+<p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Quoted ${Math.round((Date.now() - q.at) / 1000)} s ago by NEAR Intents.</p></div>`;
+}
+
 const SEL = 'style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px"';
 const INTENTS_CHAINS: Record<string, string> = { near: 'NEAR', eth: 'Ethereum', base: 'Base', arb: 'Arbitrum', btc: 'Bitcoin', sol: 'Solana', zec: 'Zcash', doge: 'Dogecoin', xrp: 'XRP', tron: 'TRON', cardano: 'Cardano', ltc: 'Litecoin', bch: 'Bitcoin Cash' };
 const intentsChain = (c: string) => INTENTS_CHAINS[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
@@ -2707,6 +3048,9 @@ function swapCard() {
           ['Route', `${esc(intentsChain(a.chain))} → ${esc(intentsChain(b.chain))}, about ${esc(q.timeEstimate)} s`],
           ['Minimum received', `${esc(fmtUnits(BigInt(q.minAmountOut), b.decimals, Math.min(8, b.decimals)))} ${esc(b.symbol)}`],
         ]);
+        lastQuote = { a, b, amountIn: amt.value, out: recv, rows: quote, at: Date.now() };
+        document.getElementById('swap-review-link')?.remove();
+        document.getElementById('swap-out')!.insertAdjacentHTML('afterend', '<a href="#/swap-review" id="swap-review-link" class="board-link" style="margin: 12px 0 0">Review swap</a>');
       } catch (e) {
         show([['Quote', `<span style="color: var(--mv-warning)">${esc((e as Error).message ?? e)}</span>`]]);
       }
@@ -2887,7 +3231,7 @@ async function dashboard() {
     <div id="status" class="status notice"></div>
     <section class="view screen" data-view="home" id="home-screen"></section>
     <div hidden id="home-parts">
-      <a class="card alert" id="pending-alert" href="#/agents" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
+      <a class="card alert" id="pending-alert" href="#/requests" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
       <section class="card" id="move-card" hidden>
         <h2>Update available</h2>
         <p class="small">A newer Marvii extension gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
@@ -2897,6 +3241,15 @@ async function dashboard() {
     <section class="view screen" data-view="bychain" id="bychain-screen"></section>
     <section class="view screen" data-view="receive" id="receive-screen"></section>
     <section class="view screen" data-view="hyperliquid" id="hl-screen"></section>
+    <section class="view screen" data-view="settings" id="settings-screen"></section>
+    <section class="view screen" data-view="passkeys" id="passkeys-screen"></section>
+    <section class="view screen" data-view="recovery" id="recovery-screen"></section>
+    <section class="view screen" data-view="update" id="update-screen"></section>
+    <section class="view screen" data-view="requests" id="requests-screen"></section>
+    <section class="view screen" data-view="perm-review" id="review-screen"></section>
+    <section class="view screen" data-view="tx" id="tx-screen"></section>
+    <section class="view screen" data-view="from-exchange" id="exchange-screen"></section>
+    <section class="view screen" data-view="swap-review" id="swap-review-screen"></section>
     <section class="view screen" data-view="add" id="add-screen"></section>
     <section class="view screen" data-view="activity" id="activity-screen"></section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
@@ -2924,7 +3277,7 @@ async function dashboard() {
   route();
   searchInit();
   mockupScreens();
-  drawPriceSetting();
+  drawAccount();
   renderAssets();
   drawPerms();
   renderProtocols([]);
@@ -3105,7 +3458,81 @@ async function loadPending() {
     document.getElementById('pending-alert-text')!.textContent = `${items.length} request${items.length === 1 ? '' : 's'} from your agents need${items.length === 1 ? 's' : ''} your approval.`;
   }
   drawPerms();
+  drawInbox();
+  drawReview();
   renderProtocols([]);
+}
+
+/** What a waiting request does, decoded on this page from the transaction. */
+function pendingWords(p: Pending): { html: string; d: EvmDescribed | null } {
+  try {
+    const d: EvmDescribed = JSON.parse(core.describe_evm_tx(JSON.stringify(p.tx)));
+    return { html: explainEvm(d), d };
+  } catch (e) {
+    return { html: `<span class="error">Can't decode: ${esc((e as Error).message ?? e)}</span>`, d: null };
+  }
+}
+function approvePending(p: Pending) {
+  const tx = JSON.stringify(p.tx);
+  confirm(core.owner_evm_sign_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.signer, tx), { pendingId: p.id, tx });
+}
+async function rejectPending(id: number) {
+  await relayer(`/pending/${id}/reject`, {});
+  await loadPending();
+}
+
+/** Requests (the Inbox board): what agents asked for that needs the passkey. */
+function drawInbox() {
+  const box = document.getElementById('requests-screen');
+  if (!box) return;
+  const items = pendingItems.map((p, i) => `<a href="#/perm-review?id=${p.id}" style="display: flex; gap: 12px; padding: 14px 0; border-bottom: ${i < pendingItems.length - 1 ? '1px solid var(--mv-line)' : '0'}; color: var(--mv-ink)">
+<div style="width: 36px; height: 36px; border-radius: 11px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${esc((p.key_id || 'A')[0].toUpperCase())}</div>
+<div style="flex: 1; min-width: 0"><div style="font-size: 13px; color: var(--mv-ink2)">Agent ${esc(p.key_id)} · #${p.id}</div><div style="font-size: 15px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere">${pendingWords(p).html}</div><div style="font-size: 13px; color: var(--mv-brass); margin-top: 2px">${esc(p.reason)}</div></div>
+<span style="color: var(--mv-ink2); align-self: center">›</span></a>`).join('');
+  box.innerHTML = `${UI.head('Requests', '#/agents')}
+<p style="margin: 12px 0 0; font-size: 15px; color: var(--mv-ink2)">Things agents asked for that need your passkey.</p>
+${UI.label(`Waiting · ${pendingItems.length}`)}
+${pendingItems.length ? `<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 0 16px">${items}</section>`
+  : `<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 28px 16px; text-align: center"><div style="font-size: 17px; font-weight: 600">Nothing waiting</div><div style="font-size: 14px; color: var(--mv-ink2); margin-top: 6px">When an agent asks for something outside its limits, it shows up here.</div></section>`}`;
+}
+
+/** One waiting request (the PermReview board), read from the transaction itself. */
+function drawReview() {
+  const box = document.getElementById('review-screen');
+  if (!box) return;
+  const id = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('id'));
+  const p = pendingItems.find((x) => x.id === id);
+  if (!p) {
+    box.innerHTML = `${UI.head('Review request', '#/requests')}<p style="margin: 24px 4px; color: var(--mv-ink2)">This request isn't waiting any more: it was approved, rejected or expired.</p>`;
+    return;
+  }
+  const { html, d } = pendingWords(p);
+  const readonly = document.body.classList.contains('readonly');
+  const facts: [string, string][] = [['Agent', p.key_id], ['Network', d ? chainName(d.chain_id) : '—'], ['Contract', d ? short(d.to) : '—'], ['Request', `#${p.id}`]];
+  box.innerHTML = `${UI.head('Review request', '#/requests')}
+<section style="margin-top: 14px; display: flex; align-items: center; gap: 12px">
+<div style="width: 44px; height: 44px; border-radius: 14px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${esc((p.key_id || 'A')[0].toUpperCase())}</div>
+<div><div style="font-size: 16px; font-weight: 600">Agent ${esc(p.key_id)} asks you to approve</div><div style="font-size: 13px; color: var(--mv-brass)">Waiting for your passkey</div></div>
+</section>
+<section style="margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 16px">
+<div style="font-size: 13px; color: var(--mv-ink2)">What it will do</div>
+<div style="font-size: 19px; font-weight: 700; margin-top: 4px; line-height: 1.35; overflow-wrap: anywhere">${html}</div>
+</section>
+<section style="margin-top: 10px; padding: 12px 14px; border-radius: 18px; background: rgba(255,107,94,0.10); border: 1px solid rgba(255,107,94,0.4)">
+<div style="font-size: 14px; font-weight: 600; color: var(--mv-warning)">Why it needs you</div>
+<div style="margin-top: 6px; font-size: 13px; line-height: 1.55">${esc(p.reason)}</div>
+</section>
+${'<div style="margin-top: 10px"></div>' + UI.card(facts.map(([k, v], i) => UI.row(k, esc(v), { last: i === facts.length - 1, mono: k === 'Contract' })).join(''))}
+<div style="margin: 20px 0 28px">
+${readonly ? '' : `<div style="display: flex; gap: 10px"><button type="button" class="board-btn board-btn-2" id="rev-reject" style="flex: 1; color: var(--mv-warning)">Reject</button><button type="button" class="board-btn" id="rev-approve" style="flex: 1.4">Approve with passkey</button></div>`}
+<p style="margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--mv-ink2)">Marvii read these details from the transaction itself, not from the agent's message.</p></div>`;
+  const ok = document.getElementById('rev-approve');
+  if (ok) ok.onclick = () => approvePending(p);
+  const no = document.getElementById('rev-reject');
+  if (no) no.onclick = async () => {
+    await rejectPending(p.id).catch(() => {});
+    location.hash = '#/requests';
+  };
 }
 
 /** A cap without "a day", for lists already headed "Daily limits" ("50 USDC on Base"). */
@@ -3167,12 +3594,12 @@ function drawPerms() {
     } catch (e) {
       words = `Can't decode: ${esc((e as Error).message ?? e)}`;
     }
-    return { titleHtml: words, note: `Agent ${p.key_id} · ${p.reason}`, href: '#/agents', reviewAttrHtml: `data-approve="${p.id}"`, id: p.id };
+    return { titleHtml: words, note: `Agent ${p.key_id} · ${p.reason}`, href: `#/perm-review?id=${p.id}`, reviewAttrHtml: `data-approve="${p.id}"`, id: p.id };
   });
   const empty = (t: string) => `<p style="margin: 0 4px; color: var(--mv-ink2); font-size: 14px">${t}</p>`;
   box.innerHTML = SCREENS.Permissions({
     newHref: '#/search', waits, grants: live.map((r) => grantCard(r)),
-    emptyHtml: live.length ? '' : empty(!sessionsLoaded ? 'Loading…' : sessionRows.length ? 'No active agents.' : 'No agents yet. Open an agent\'s permission link in Search.'),
+    emptyHtml: live.length ? '' : !sessionsLoaded ? skeleton() : sessionRows.length ? empty('No active agents.') : boardPart('EmptyAgents', 'section', 'No agents yet') + boardPart('EmptyAgents', 'section', 'Connect an app'),
   });
   if (old.length) {
     const t = document.createElement('div');
@@ -3188,9 +3615,7 @@ function drawPerms() {
   box.querySelectorAll<HTMLElement>('[data-approve]').forEach((b) => {
     b.onclick = (e) => {
       e.preventDefault();
-      const p = pendingItems.find((i) => i.id === Number(b.dataset.approve))!;
-      const tx = JSON.stringify(p.tx);
-      confirm(core.owner_evm_sign_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.signer, tx), { pendingId: p.id, tx });
+      approvePending(pendingItems.find((i) => i.id === Number(b.dataset.approve))!);
     };
   });
   box.querySelectorAll<HTMLElement>('[data-reject]').forEach((b) => {
@@ -3628,7 +4053,9 @@ function renderProtocols(rows: [string, Session][]) {
     el.innerHTML = SCREENS.Protocol({
       name: p.name, kind, tint: KIND_TINTS[KINDS.indexOf(kind || 'All') % KIND_TINTS.length], badge: p.name[0], about: p.about,
       site: `${p.chain} · verified by Marvii`, chains: [p.chain], ratesDisplay: 'none', rates: [], positionDisplay: 'none', position: '', positionUsd: '',
-      siteHref: location.hash, siteAttrHtml: 'data-off title="Not available yet"', siteNote: `Connect your wallet and use ${p.name} yourself`,
+      ...(p.id === 'hyperliquid'
+        ? { siteHref: '#/hyperliquid', siteAttrHtml: '', siteNote: 'Your spot and perps balances, and moving funds between them' }
+        : { siteHref: location.hash, siteAttrHtml: 'data-off title="Not available yet"', siteNote: `Connect your wallet and use ${p.name} yourself` }),
       agentHref: '#/search', agentsHtml,
     });
     revokeButtons(el);
@@ -4150,11 +4577,52 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
         m.innerHTML = '';
         await backToWallet();
         status(sent ? 'Approved, still confirming. Your balances update when it lands.' : 'This is taking longer than usual. Check your balances in a minute.', 'info');
+      } else if (!sent && /cancel|not ?allowed|abort|timed? ?out|operation either timed out/i.test(msg)) {
+        passkeyFailed(m, () => document.getElementById('yes')?.click());
       } else {
-        status(msg, 'error');
+        txFailed(m, defaultTitle(d), msg, sent);
       }
     }
   };
+}
+
+/** The passkey sheet was closed or timed out (the ErrPasskey board's dialog):
+ *  nothing was signed. Try again re-opens the passkey; Cancel closes. */
+function passkeyFailed(m: HTMLElement, again: () => void) {
+  const sheet = m.querySelector<HTMLElement>('.sheet-screen, .sheet');
+  if (!sheet) return;
+  // The sheet stays underneath (its buttons keep their handlers); the
+  // dialog covers it until Try again or Cancel.
+  sheet.querySelector('.pk-fail')?.remove();
+  sheet.classList.add('pk-failed');
+  sheet.insertAdjacentHTML('beforeend', `<div class="pk-fail">${boardPart('ErrPasskey', 'section[role="dialog"]')}</div>`);
+  const [retry, cancel] = Array.from(sheet.querySelectorAll<HTMLAnchorElement>('.pk-fail a'));
+  retry.onclick = (e) => {
+    e.preventDefault();
+    sheet.querySelector('.pk-fail')?.remove();
+    sheet.classList.remove('pk-failed');
+    again();
+  };
+  cancel.onclick = (e) => {
+    e.preventDefault();
+    m.innerHTML = '';
+  };
+}
+
+/** It didn't go through (the ErrTx board), with the reason as the chain gave it. */
+function txFailed(m: HTMLElement, what: string, reason: string, sent: boolean) {
+  const clean = reason.replace(/^Refused on-chain: /, 'Refused on-chain. ').slice(0, 400);
+  m.innerHTML = `<div class="backdrop full"><div class="screen tx-failed">
+<section style="text-align: center; padding-top: 40px">
+<div style="width: 76px; height: 76px; margin: 0 auto; border-radius: 50%; background: rgba(255,107,94,0.16); color: var(--mv-warning); font-size: 34px; font-weight: 700; display: flex; align-items: center; justify-content: center">✕</div>
+<div style="margin-top: 18px; font-size: 26px; font-weight: 700">Didn’t go through</div>
+<div style="margin-top: 6px; font-size: 17px; color: var(--mv-ink2)">${esc(what)}</div>
+</section>
+${UI.notice(sent ? 'Check your balances before trying again' : 'Nothing was sent', esc(clean))}
+${UI.label('Details')}${UI.card(UI.row('When', esc(new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))) + UI.row('Network', 'NEAR') + UI.row('Signed with your passkey', sent ? 'Yes' : 'No', { last: true }))}
+<div style="margin: 24px 0 28px"><button type="button" class="board-btn" id="fail-done">Done</button></div>
+</div></div>`;
+  document.getElementById('fail-done')!.onclick = () => (m.innerHTML = '');
 }
 
 if (import.meta.env.DEV) (window as any).__success = success;
