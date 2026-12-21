@@ -1159,7 +1159,8 @@ ${(d.steps ?? []).map((s: any) => `
 <div style="position: absolute; left: 16px; right: 16px; bottom: 28px; text-align: center"><a href="#/sign-in" style="font-size: 16px; font-weight: 600; color: var(--mv-warning)">Sign out of this browser</a><p style="margin: 8px 0 0; font-size: 13px; color: var(--mv-ink2)">Your wallet stays on-chain. Sign back in with your passkey.</p></div>`,
   Setup1: (d) => `<section style="text-align: center; padding-top: 140px"><div style="width: 88px; height: 88px; margin: 0 auto; border-radius: 26px; background: var(--mv-iris); color: var(--mv-paper); font-size: 44px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">M</div>
 <h1 style="margin: 26px 0 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em">Marvii</h1>
-<p style="margin: 10px 24px 0; font-size: 17px; color: var(--mv-ink2); line-height: 1.45">One wallet for every chain, owned by your passkey. No seed phrase to lose.</p>
+<p style="margin: 10px 16px 0; font-size: 19px; font-weight: 600; line-height: 1.35">The wallet for super-intelligent finance.</p>
+<p style="margin: 10px 24px 0; font-size: 16px; color: var(--mv-ink2); line-height: 1.45">One wallet for every chain. Give apps and agents gated access, and keep the keys with your passkey.</p>
 </section>
 <div style="position: absolute; left: 16px; right: 16px; bottom: 36px">${d.noticeHtml}<a href="#/setup-2" id="to-create"${d.createAttrHtml} style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 999px; background: var(--mv-iris); color: var(--mv-paper); font-size: 17px; font-weight: 600">Create a wallet</a>
 <a href="#" id="have-one" style="margin-top: 8px; display: flex; align-items: center; justify-content: center; height: 48px; color: var(--mv-ink); font-size: 16px; font-weight: 600">I already have one</a></div>`,

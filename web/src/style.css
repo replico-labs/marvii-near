@@ -715,6 +715,7 @@ body.no-tabs .tabbar { display: none; }
 #home-cards h2 { font-size: 18px; margin: 0 0 8px; }
 #home-cards p { margin: 8px 0; }
 body:not(.no-tabs) .screen { padding-bottom: 112px; }
+.screen[data-view="protean"] section[aria-label="Conversation"] { padding-bottom: 96px; }
 .dev-note { margin: 16px 4px 0; color: var(--mv-ink2); font-size: 13px; } .dev-note summary { cursor: pointer; }
 .screen [data-off] { opacity: 0.45; pointer-events: none; }
 .chain-extras { margin-top: 24px; }
