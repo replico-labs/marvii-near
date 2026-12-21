@@ -592,19 +592,67 @@ function lock() {
   btn.focus();
 }
 
+const FACE_ICON = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8"/><path d="M23 24v5M41 24v5M32 26v10h-3M24 44c5 4 11 4 16 0"/></svg>';
+const TICK_BIG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+/** First time here: welcome, then create the passkey (and a name), then ready. */
 function start() {
+  const onDomain = onPasskeyDomain();
   render(`
-    <section class="card hero">
-      <h1>One passkey, every chain</h1>
-      <p>No seed phrase, no password. Give agents and apps limited, revocable permission to act for you, and approve anything outside it with one tap.</p>
-      ${cfg.names ? `<label class="small">Choose your name <span class="row"><input id="name" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice"><span class="muted mono">.${esc(cfg.names)}</span></span></label><p class="small muted" id="name-note">Anyone can send to it from any wallet or exchange. Optional; you can choose one later.</p>` : ''}
-      <button id="create" class="primary"${onPasskeyDomain() ? '' : ' disabled'}>Create with a passkey</button>
-      ${onPasskeyDomain() ? '' : `<p class="notice">Marvii passkeys belong to <a href="https://${esc(RP_ID)}">${esc(RP_ID)}</a>. Create and use your wallet there.</p>`}
-      <p class="muted small">Testnet only. Unaudited.</p>
-      <div id="status" class="status"></div>
+    <section class="setup" id="setup-1">
+      <div class="setup-mid">
+        <div class="setup-logo" aria-hidden="true">${MARK}</div>
+        <h1>Marvii</h1>
+        <p>One wallet for every chain, owned by your passkey. No seed phrase to lose.</p>
+      </div>
+      <div class="setup-bottom">
+        ${onDomain ? '' : `<p class="notice">Marvii passkeys belong to <a href="https://${esc(RP_ID)}">${esc(RP_ID)}</a>. Create and use your wallet there.</p>`}
+        <button class="primary wide" id="to-create"${onDomain ? '' : ' disabled'}>Create a wallet</button>
+        <p class="small muted center">Already have one? Open Marvii in the browser where you made it.${cfg.chain_id === 'mainnet' ? '' : ' Testnet. Unaudited.'}</p>
+      </div>
+    </section>
+    <section class="setup" id="setup-2" hidden>
+      <div class="nav-head"><button type="button" class="icon-btn" id="setup-back" aria-label="Back">${CHEV_LEFT}</button><h1>Create your passkey</h1></div>
+      <div class="setup-face">${FACE_ICON}</div>
+      <p class="setup-lead">Your passkey is your wallet's owner. It lives on this device and syncs with your password manager.</p>
+      <div class="card checks">
+        <div><span class="tick">${TICK_BIG}</span>Nobody else holds it, Marvii included</div>
+        <div><span class="tick">${TICK_BIG}</span>Face or fingerprint approves each action</div>
+        <div><span class="tick">${TICK_BIG}</span>Apps and agents only get limited keys</div>
+      </div>
+      ${cfg.names ? `<label class="card name-field"><span class="small muted">Wallet name <span class="optional">· optional</span></span>
+        <span class="name-row"><input id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice"><span class="muted">.${esc(cfg.names)}</span><span class="small name-ok" id="name-note"></span></span></label>` : ''}
+      <div class="setup-bottom">
+        <div id="status" class="status"></div>
+        <button class="primary wide" id="create">Create passkey</button>
+        <p class="small muted center">iPhone needs iCloud Keychain. Android needs a screen lock and a Google account.</p>
+      </div>
     </section>`);
+  const show = (n: number) => {
+    document.getElementById('setup-1')!.hidden = n !== 1;
+    document.getElementById('setup-2')!.hidden = n !== 2;
+  };
+  document.getElementById('to-create')!.onclick = () => show(2);
+  document.getElementById('setup-back')!.onclick = () => show(1);
   const nameInput = document.getElementById('name') as HTMLInputElement | null;
-  if (nameInput) watchName(nameInput, document.getElementById('name-note')!);
+  const note = document.getElementById('name-note');
+  if (nameInput && note) {
+    watchName(nameInput, note);
+    const ctx2d = document.createElement('canvas').getContext('2d');
+    const fit = () => {
+      if (!ctx2d) return;
+      ctx2d.font = getComputedStyle(nameInput).font;
+      nameInput.style.width = `${Math.ceil(ctx2d.measureText(nameInput.value || nameInput.placeholder).width) + 3}px`;
+    };
+    nameInput.addEventListener('input', fit);
+    fit();
+    // "is available" reads as one green word next to the name.
+    new MutationObserver(() => {
+      const t = note.textContent ?? '';
+      note.classList.toggle('ok', / is available$/.test(t));
+      if (/ is available$/.test(t)) note.textContent = 'Available';
+    }).observe(note, { childList: true, characterData: true, subtree: true });
+  }
   document.getElementById('create')!.onclick = async () => {
     try {
       const chosen = nameInput?.value.trim() ?? '';
@@ -623,21 +671,34 @@ function start() {
       const msg = chosen ? registerMessage(chosen) : core.empty_message(cfg.chain_id, wallet, nonce(), createdAt());
       // Phones can drop the connection while the passkey sheet is open, so
       // whatever the relay call says, wait for the account itself.
-      const out = await within(signAndRelay(msg), 90000).catch(() => null);
+      await within(signAndRelay(msg), 90000).catch(() => null);
       busy('Setting up your wallet…');
       const created = await until(() => account(wallet), 60000);
       if (!created) throw new Error('Activation did not go through. Please try again.');
       // The relayer's gift towards grant deposits; it can say no (daily
       // limits). The wallet works without it, but granting needs some NEAR.
       const fundError = await within(relayer('/wallet/fund', { public_key: p.publicKey, wallet }), 30000).then(() => null, (e) => String((e as Error).message ?? e));
-      busy('Opening your wallet…');
-      await backToWallet();
-      busy(null);
-      watchIdle();
-      if (fundError && fundError !== 'already funded') status(`Your account is ready. The free testnet NEAR wasn't sent (${fundError}). To give apps and agents permission, deposit about 0.1 NEAR from the NEAR row first.`, 'error');
       const named = chosen && cfg.names ? await view<string | null>(cfg.names, 'name_of', { wallet }).catch(() => null) : null;
-      if (chosen && !named) status(`Your account is ready, but the name ${chosen} couldn't be registered. Choose a name from the NEAR row.`, 'error');
-      else if (!fundError || fundError === 'already funded') success({ title: 'Wallet created', note: named ? `Your name is ${copyableName(named)}` : 'Your passkey owns it. No seed phrase to keep.', tx: out ? [{ chain: 'NEAR', hash: out.tx_hash, href: `https://testnet.nearblocks.io/txns/${out.tx_hash}` }] : [] });
+      busy(null);
+      const warn = fundError && fundError !== 'already funded'
+        ? `The free testnet NEAR wasn't sent (${esc(fundError)}). To give apps and agents permission, deposit about 0.1 NEAR first.`
+        : chosen && !named ? `The name ${esc(chosen)} couldn't be registered. You can choose one from your NEAR page.` : '';
+      render(`
+        <section class="setup" id="setup-3">
+          <div class="setup-mid">
+            <div class="done-tick big">${TICK_BIG}</div>
+            <h1>${esc(named ?? 'Your wallet')} is ready</h1>
+            <p>Your passkey owns it, and your address on every chain is ready when you need it. No seed phrase to keep.</p>
+            ${warn ? `<div class="card notice-card"><b>One thing</b><span class="small">${warn}</span></div>` : ''}
+          </div>
+          <div class="setup-bottom"><button class="primary wide" id="open-wallet">Open my wallet</button></div>
+        </section>`);
+      document.getElementById('open-wallet')!.onclick = async () => {
+        busy('Opening your wallet…');
+        await backToWallet();
+        busy(null);
+        watchIdle();
+      };
     } catch (e) {
       busy(null);
       status(String((e as Error).message ?? e), 'error');
@@ -802,6 +863,7 @@ function noteHolding(id: string, native: string) {
   const [amt, ...sym] = native.trim().split(' ');
   natives[id] = { amount: Number(amt), sym: sym.join(' '), text: native };
   renderAssets();
+  if (document.querySelector('.view.on')?.getAttribute('data-view') === 'bychain') drawByChain();
 }
 
 const usdOf = (id: string) => {
@@ -817,7 +879,13 @@ const COIN_NAMES: Record<string, string> = {
   LTC: 'Litecoin', DOGE: 'Dogecoin', BCH: 'Bitcoin Cash', ZEC: 'Zcash', POL: 'POL', AVAX: 'Avalanche', BNB: 'BNB', MON: 'Monad', HYPE: 'HYPE',
 };
 /** A chain's logo in a round badge, or its first letter. */
-const coinBadge = (id: string, name: string) => `<span class="coin-badge" aria-hidden="true">${ICONS[id] ?? `<b>${esc(name[0])}</b>`}</span>`;
+let badgeN = 0;
+/** An SVG with its ids made unique, so gradients still work when an earlier copy is hidden. */
+const uniqSvg = (svg: string) => {
+  const n = ++badgeN;
+  return svg.replace(/id="([^"]+)"/g, `id="$1-u${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-u${n})`).replace(/href="#([^"]+)"/g, `href="#$1-u${n}"`);
+};
+const coinBadge = (id: string, name: string) => `<span class="coin-badge" aria-hidden="true">${ICONS[id] ? uniqSvg(ICONS[id]) : `<b>${esc(name[0])}</b>`}</span>`;
 function assetRow(id: string, name: string) {
   const h = natives[id];
   const usd = usdOf(id);
@@ -1068,6 +1136,29 @@ function scanSheet() {
   });
 }
 
+/** Every chain with something in it: its address, and what it holds there. */
+function drawByChain() {
+  const box = document.getElementById('bychain-list');
+  if (!box) return;
+  const held = chainList.filter(([id]) => natives[id]?.amount > 0);
+  held.sort((a, b) => (usdOf(b[0]) ?? 0) - (usdOf(a[0]) ?? 0));
+  const total = document.getElementById('bychain-total');
+  if (total) total.textContent = cfg.chain_id === 'mainnet' ? fmtUsd(chainList.map(([id]) => usdOf(id) ?? 0).reduce((x, y) => x + y, 0)) : `${held.length} with funds`;
+  box.innerHTML = held.length
+    ? held.map(([id, name]) => {
+        const h = natives[id];
+        const usd = usdOf(id);
+        const addr = deposits[id]?.name ?? deposits[id]?.address ?? '';
+        const tokens = document.querySelectorAll(`#${id} .tok-rows > *`).length;
+        return `<a class="card chain-card" href="#/${id}">
+          <div class="chain-card-top">${coinBadge(id, name)}<span class="grow"><b>${esc(name)}</b><span class="mono small muted">${esc(short(addr))}</span></span><b>${usd !== undefined ? fmtUsd(usd) : ''}</b></div>
+          <div class="chain-card-row"><span>${esc(h.text)}</span><span class="muted">${usd !== undefined ? fmtUsd(usd) : cfg.chain_id === 'mainnet' ? '' : 'Test coin'}</span></div>
+          ${tokens ? `<div class="chain-card-row"><span>${tokens} more token${tokens === 1 ? '' : 's'}</span><span class="muted">›</span></div>` : ''}
+        </a>`;
+      }).join('')
+    : '<p class="muted">Nothing here yet. Add funds to get started.</p>';
+}
+
 /** Lays the open Send form out as the Send page: back button, To, the chain
  *  and balance, a big amount with quick fractions, then Review. The form's
  *  fields and its submit logic stay as each chain built them. */
@@ -1113,6 +1204,11 @@ function sendPage(id: string) {
       amt.value = b.dataset.frac === 'Max' ? raw : String(Math.floor(bal * p * 1e6) / 1e6);
     };
   }
+  f.addEventListener('submit', () => {
+    const sel = f.querySelector<HTMLSelectElement>('select[name="asset"]');
+    const sym = sel ? (sel.selectedOptions[0]?.textContent ?? '').replace(/\s*\(.*$/, '') : natives[id]?.sym ?? '';
+    lastSend = { amount: amt?.value.trim() ?? '', sym, to: (f.querySelector<HTMLInputElement>('[name="to"]')?.value ?? '').trim(), chain: name };
+  }, true);
   const info = document.createElement('div');
   info.className = 'info-rows';
   info.innerHTML = `<div><span class="muted">Network</span><b>${esc(name)}${cfg.chain_id === 'mainnet' ? '' : ' testnet'}</b></div><div><span class="muted">You approve with</span><b>Your passkey</b></div>`;
@@ -1226,7 +1322,7 @@ async function knownEvmTokens(chainId: number, addr: string, held: Held[]): Prom
 
 // ---- Views: Assets (home, a page per chain), Swap, Permissions, Protean, Search ----
 
-const VIEW_TITLES: Record<string, string> = { home: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Permissions', agent: 'Agent', protean: 'Protean', 'protean-models': 'Models', 'protean-files': 'Playbooks', 'protean-file': 'Playbook', search: 'Search', activity: 'Activity' };
+const VIEW_TITLES: Record<string, string> = { home: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Permissions', agent: 'Agent', protean: 'Protean', 'protean-models': 'Models', 'protean-files': 'Playbooks', 'protean-file': 'Playbook', search: 'Search', activity: 'Activity', bychain: 'By chain' };
 /** Old and alternative routes that land on a view under another name. */
 const VIEW_ALIASES: Record<string, string> = { assets: 'home', permissions: 'agents' };
 
@@ -1246,6 +1342,7 @@ function route() {
   if (v?.dataset.view === 'agent') renderAgent();
   if (v?.dataset.view === 'protean-file') renderPlaybook();
   if (v?.dataset.view === 'activity') loadActivity().catch(() => {});
+  if (v?.dataset.view === 'bychain') drawByChain();
   markTab(v?.dataset.view ?? 'home');
   window.scrollTo(0, 0);
 }
@@ -2105,8 +2202,13 @@ async function dashboard() {
         <p class="small">A newer Marvii extension gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
         <div class="row end"><button class="primary" id="move">Update with passkey</button></div>
       </section>
-      <h2 class="list-head">Your assets</h2>
+      <div class="row between"><h2 class="list-head">Your assets</h2><a class="by-chain" href="#/bychain">By chain</a></div>
       <section class="card asset-list" id="asset-list"><p class="muted small">Loading…</p></section>
+    </section>
+    <section class="view" data-view="bychain">
+      ${navHead('#/', 'By chain', '<span id="bychain-total"></span>')}
+      <div id="bychain-list" class="grid-gap"></div>
+      <p class="small muted">Your address on every chain comes from your passkey's account, so it's there before you use it. Chains with nothing in them are listed under Assets.</p>
     </section>
     <section class="view" data-view="activity">
       ${navHead('#/', 'Activity')}
@@ -2846,7 +2948,7 @@ function tabBar(): string {
 
 /** Which tab a view belongs to. */
 function markTab(view: string) {
-  const tab = view === 'topup' ? 'swap' : view.startsWith('chain-') || view === 'activity' ? 'home' : view.startsWith('p-') ? 'search' : view === 'agent' ? 'agents' : view.startsWith('protean') ? 'protean' : view;
+  const tab = view === 'topup' ? 'swap' : view.startsWith('chain-') || view === 'activity' || view === 'bychain' ? 'home' : view.startsWith('p-') ? 'search' : view === 'agent' ? 'agents' : view.startsWith('protean') ? 'protean' : view;
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -3399,6 +3501,8 @@ type SignCtx = { tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: s
 /** What a passkey action did, for the success card: a word, a line, and
  *  each transaction it made with a link to that chain's explorer. */
 type Done = { title: string; note?: string; tx?: { chain: string; hash: string; href: string }[] };
+/** What the last Send form asked for, for the Sent page ("25 NEAR", "to bob.near"). */
+let lastSend: { amount: string; sym: string; to: string; chain: string } | null = null;
 const sent = (chain: string, hash: string, href: string): Done => ({ title: 'Sent', tx: [{ chain, hash, href }] });
 /** The card's word when an action has no `after`: what the message does. */
 function defaultTitle(d: { internal: { op: string }[]; external: { actions: { method?: string }[] }[] }): string {
@@ -3413,20 +3517,30 @@ const CHECK = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="3
  *  explorer links. Closes on a tap outside, Done, Esc, or after 8 s. */
 function success(r: Done) {
   document.getElementById('done')?.remove();
+  const send = r.title === 'Sent' ? lastSend : null;
+  lastSend = null;
   const el = document.createElement('div');
   el.id = 'done';
-  el.className = 'done-backdrop';
-  el.innerHTML = `<div class="done-card" role="status" aria-live="polite">
-    <div class="done-check">${CHECK}</div>
-    <h2>${esc(r.title)}</h2>
-    ${r.note ? `<p class="small muted">${r.note}</p>` : ''}
-    ${r.tx?.length ? `<ul class="done-tx">${r.tx.map((t) => `<li><span class="muted">${esc(t.chain)}</span>${t.href ? `<a class="mono" target="_blank" rel="noopener" href="${esc(t.href)}">${esc(short(t.hash))} ↗</a>` : `<span class="mono">${esc(short(t.hash))}</span>`}</li>`).join('')}</ul>` : ''}
-    <button class="primary big" type="button">Done</button>
+  el.className = 'done-page';
+  const big = send ? `${send.amount} ${send.sym}` : '';
+  const rows: string[] = [
+    `<div><span class="muted">When</span><b>${esc(whenText(Date.now()))}</b></div>`,
+    ...(send ? [`<div><span class="muted">Network</span><b>${esc(send.chain)}</b></div>`] : []),
+    ...(r.tx ?? []).map((t) => `<div><span class="muted">${(r.tx ?? []).length === 1 ? 'Transaction' : `${esc(t.chain)} transaction`}</span>${t.href ? `<a class="mono" target="_blank" rel="noopener" href="${esc(t.href)}">${esc(short(t.hash))} ↗</a>` : `<span class="mono">${esc(short(t.hash))}</span>`}</div>`),
+  ];
+  el.innerHTML = `<div class="done-inner" role="status" aria-live="polite">
+    <div class="done-mid">
+      <div class="done-tick big">${TICK_BIG}</div>
+      <div class="done-label">${esc(r.title)}</div>
+      ${big ? `<div class="done-big">${esc(big)}</div>` : ''}
+      ${send ? `<p class="muted">to ${esc(send.to)}</p>` : ''}
+      ${r.note ? `<p class="muted">${r.note}</p>` : ''}
+      <div class="info-rows">${rows.join('')}</div>
+    </div>
+    <div class="two-btns"><a class="secondary btn-like" href="#/activity" id="done-activity">View activity</a><button class="primary" type="button" id="done-ok">Done</button></div>
   </div>`;
   document.body.appendChild(el);
-  let timer = setTimeout(close, 8000);
   function close() {
-    clearTimeout(timer);
     el.remove();
     document.removeEventListener('keydown', key);
   }
@@ -3434,13 +3548,11 @@ function success(r: Done) {
     if (ev.key === 'Escape') close();
   }
   document.addEventListener('keydown', key);
-  el.onclick = (ev) => {
-    if (ev.target === el) close();
+  document.getElementById('done-ok')!.onclick = close;
+  document.getElementById('done-activity')!.onclick = () => {
+    activityAt = 0;
+    close();
   };
-  el.querySelector('button')!.onclick = close;
-  // Reading or about to tap a link: don't vanish underneath.
-  el.onpointerenter = () => clearTimeout(timer);
-  el.onpointerleave = () => (timer = setTimeout(close, 5000));
 }
 
 function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { name: string; url: string }; after?: (out: Outcome & { mpc_signature?: unknown }) => Promise<Done> } = {}) {
@@ -3492,16 +3604,18 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
       <div id="status" class="status"></div>
     </div></div>`
     : `
-    <div class="backdrop"><div class="card sheet">
+    <div class="backdrop"><div class="card sheet passkey-sheet">
+      <div class="small muted center">${esc(location.host)}</div>
+      <div class="setup-face small-face">${FACE_ICON}</div>
       ${ctx.app
-        ? `<h2><b>${esc(ctx.app.name)}</b> wants access to your account</h2>
-           <p class="small muted">${ctx.app.url ? `${esc(ctx.app.url)} · ` : ''}The name is the app's own claim: approve only if you started this.</p>
-           <p class="small tee">✓ Its key was made inside Marvii's TEE, checked on NEAR. No one, not even the app, can read it.</p>`
-        : `<h2>Confirm</h2><p class="small muted">Your account will:</p>`}
-      <ul class="list">${[...ops, ...calls].join('') || '<li>Nothing</li>'}</ul>
-      <p class="small muted">Valid until ${esc(new Date(d.deadline).toLocaleString())}. Decoded on this page from the exact message your passkey signs.</p>
-      <div class="row end"><button class="secondary" id="no">Reject</button><button class="primary" id="yes">Approve with passkey</button></div>
+        ? `<h2 class="center"><b>${esc(ctx.app.name)}</b> wants access to your account</h2>
+           <p class="small muted center">${ctx.app.url ? `${esc(ctx.app.url)} · ` : ''}The name is the app's own claim: approve only if you started this.</p>
+           <p class="small tee center">✓ Its key was made inside Marvii's TEE, checked on NEAR. No one, not even the app, can read it.</p>`
+        : `<h2 class="center">Confirm with your passkey</h2><p class="small muted center">For ${esc(document.getElementById('acct-name')?.textContent?.trim() || short(wallet))}</p>`}
+      <div class="signing"><div class="eyebrow">You are signing</div><ul class="list">${[...ops, ...calls].join('') || '<li>Nothing</li>'}</ul></div>
       <div id="status" class="status"></div>
+      <div class="req-actions"><button class="primary big" id="yes">Continue</button><button class="ghost" id="no">Cancel</button></div>
+      <p class="small muted center">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs. Your device checks your face or fingerprint; it never leaves the device.</p>
     </div></div>`;
   if (blocked) (document.getElementById('yes') as HTMLButtonElement).disabled = true;
   document.getElementById('no')!.onclick = () => (m.innerHTML = '');

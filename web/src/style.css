@@ -676,3 +676,59 @@ details.more { overflow-wrap: anywhere; }
 #proto-list li + li { border-top: 1px solid var(--mv-line); }
 #proto-list .proto-row { padding: 10px 0; }
 .view[data-view="search"] > .card { padding: 4px 16px; border-radius: 22px; }
+
+/* ---- First-time setup ---- */
+.setup { display: flex; flex-direction: column; gap: 16px; min-height: calc(100dvh - 120px); }
+.shell:has(.setup) .brand { display: none; }
+.setup-mid { flex: 1; display: grid; align-content: center; justify-items: center; gap: 12px; text-align: center; padding: 24px 0; }
+.setup-mid h1 { font-size: 34px; margin: 6px 0 0; letter-spacing: -0.02em; }
+.setup-mid p { margin: 0; max-width: 340px; font-size: 18px; color: var(--mv-ink2); }
+.setup-logo { width: 88px; height: 88px; border-radius: 24px; display: grid; place-items: center; background: var(--mv-iris); color: #fff; }
+.setup-logo .mark { width: 56px; height: 56px; color: #fff; }
+.setup-bottom { display: grid; gap: 12px; margin-top: auto; }
+.setup-bottom .notice { margin: 0; }
+.setup-face { display: grid; place-items: center; margin: 8px 0 0; color: var(--mv-iris); }
+.setup-face svg { width: 68px; height: 68px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.setup-face.small-face svg { width: 60px; height: 60px; }
+.setup-lead { text-align: center; font-size: 18px; margin: 0 auto; max-width: 340px; }
+.checks { padding: 2px 16px; border-radius: 22px; }
+.checks > div { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--mv-line); font-size: 15px; }
+.checks > div:first-child { border-top: 0; }
+.tick { color: var(--mv-success); display: grid; }
+.tick svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.name-field { display: grid; gap: 4px; margin: 0; padding: 14px 16px; border-radius: 22px; }
+.name-row { display: flex; align-items: baseline; gap: 2px; font-size: 18px; }
+.name-row input { flex: 0 1 auto; width: 9ch; min-width: 4ch; border: 0; background: none; padding: 0; font-size: 18px; font-weight: 700; }
+.name-row input:focus { outline: none; }
+.name-ok { margin-left: auto; color: var(--mv-ink2); text-align: right; }
+.name-ok.ok { color: var(--mv-success); }
+.optional { color: var(--mv-ink2); }
+
+/* ---- Confirm with your passkey ---- */
+.passkey-sheet { display: grid; gap: 10px; max-width: 440px; }
+.passkey-sheet h2 { margin: 0; font-size: 22px; }
+.passkey-sheet p { margin: 0; }
+.signing { padding: 12px 14px; border-radius: 16px; background: var(--mv-paper); border: 1px solid var(--mv-line); }
+.signing .list { margin: 6px 0 0; }
+
+/* ---- Done: sent, swapped, approved ---- */
+.done-page { position: fixed; inset: 0; z-index: 60; background: var(--mv-paper); overflow: auto; animation: mv-in .18s ease-out; }
+.done-inner { max-width: 560px; min-height: 100%; margin: 0 auto; padding: 20px 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+.done-mid { flex: 1; display: grid; align-content: center; justify-items: center; gap: 8px; text-align: center; padding: 32px 0; }
+.done-mid p { margin: 0; }
+.done-mid .info-rows { width: 100%; margin-top: 18px; text-align: left; }
+.done-tick { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--mv-success) 20%, var(--mv-surface)); color: var(--mv-success); }
+.done-tick.big { width: 76px; height: 76px; }
+.done-tick svg { width: 46%; height: 46%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.done-label { margin-top: 10px; color: var(--mv-ink2); }
+.done-big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+.info-rows a { color: var(--mv-iris); text-decoration: none; }
+.btn-like { display: grid; place-items: center; height: 50px; border-radius: 999px; border: 1px solid var(--mv-line); color: var(--mv-ink); text-decoration: none; font-weight: 600; }
+
+/* ---- By chain ---- */
+.by-chain { font-weight: 600; text-decoration: none; margin-top: 8px; }
+.chain-card { display: grid; padding: 4px 16px; border-radius: 22px; color: var(--mv-ink); text-decoration: none; }
+.chain-card-top { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.chain-card-top .grow { display: grid; flex: 1; min-width: 0; }
+.chain-card-top .coin-badge { width: 36px; height: 36px; }
+.chain-card-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--mv-line); }
