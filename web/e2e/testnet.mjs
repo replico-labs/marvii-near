@@ -35,7 +35,7 @@ page.on('pageerror', (e) => console.log('page error:', e.message));
 
 await page.goto(PAGE);
 await page.click('#create');
-await page.waitForSelector('.tiles3', { timeout: 120_000 });
+await page.waitForSelector('.tabbar', { timeout: 120_000 });
 await page.waitForSelector('#chain-near [data-copy]', { state: 'attached', timeout: 60_000 });
 const wallet = await page.getAttribute('#chain-near [data-copy]', 'data-copy');
 console.log('NEAR account', wallet, 'balance', await page.textContent('#chain-near .bal'));

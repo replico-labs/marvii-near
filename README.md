@@ -64,11 +64,13 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
 - **`relayer/`** pays gas and nothing else. It only relays for wallets built from our code, and checks the passkey's proof before spending gas. Everything it forwards is checked again on-chain.
 - **`web/`** is the page:
   - create with a passkey
-  - Home: the account, then Assets, Swap, and Apps & agents
-  - Assets: a tile per chain. Each chain's page has Send and Receive (address and QR code), what it holds, and its recent history from the chain's explorer. Send works on every chain: NEAR, nine EVM chains, Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash
-  - Swap: a menu with two pages. Swap: a live NEAR Intents quote (1Click, `dry: true`). Top up another chain: a real quote paying your own address, deposited with the passkey (mainnet funds)
+  - Bottom tabs: Assets, Swap, Permissions and Protean, plus a round Search button
+  - Assets (home): the account, then a tile per chain. Each chain's page has Send and Receive (address and QR code), what it holds, and its recent history from the chain's explorer. Send works on every chain: NEAR, nine EVM chains, Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash
+  - Swap: a live NEAR Intents quote (1Click, `dry: true`), with a link to Top up another chain: a real quote paying your own address, deposited with the passkey (mainnet funds)
   - Hyperliquid (on the HyperEVM page): the account's spot and perps USDC, and Move to perps with the passkey
-  - Apps & agents: a dropdown of protocols by chain; each protocol's page lists the agents that can use it, what they may do there and their daily limits, with Revoke. Access comes from permission links (pasted here or opened directly); a form to add a key by hand stays under "Building an agent?" for testing
+  - Permissions: every agent and app with access, with Revoke, and a dropdown of protocols by chain
+  - Search: find a protocol by name, chain or kind (lending, swaps, perps, staking, NFTs, prediction, payments). Each protocol's page lists the agents that can use it, what they may do there and their daily limits, with Revoke. Access comes from permission links (pasted under Search, or opened directly); a form to add a key by hand stays under "Building an agent?" for testing
+  - Protean (preview): the agent's model choice, chat and eight playbooks (VOTE, PREDICT, PERPS, SUBS, TRADE, LP, BIZ, AUDIT). The service that runs them isn't built yet, so model, chat and Turn on are disabled; playbook drafts save on the device only
   - Confirm, which decodes exactly what the passkey signs
   - approvals, the queue, and a one-tap move to a newer extension
 - **`sdk/`** is [`@replico-labs/marvii-sdk`](https://www.npmjs.com/package/@replico-labs/marvii-sdk) on npm: an agent's key in OutLayer's TEE, permission links, and a builder for every action type.

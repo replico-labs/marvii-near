@@ -760,7 +760,7 @@ function chainTile(id: string, name: string) {
 function chainView(id: string, name: string) {
   const icon = ICONS[id] ? `<span class="coin big-coin" aria-hidden="true">${ICONS[id]}</span>` : '';
   return `<section class="view" data-view="${id}" id="${id}">
-    <a class="back" href="#/assets">‹ Assets</a>
+    <a class="back" href="#/">‹ Assets</a>
     <div class="card chain-head">
       ${icon}<h1>${esc(name)}</h1>
       <div class="big bal">…</div>
@@ -850,9 +850,11 @@ async function knownEvmTokens(chainId: number, addr: string, held: Held[]): Prom
   return rows.filter(Boolean);
 }
 
-// ---- Views: Home, Assets (a page per chain), Swap, Apps & agents ----
+// ---- Views: Assets (home, a page per chain), Swap, Permissions, Protean, Search ----
 
-const VIEW_TITLES: Record<string, string> = { home: 'Marvii', assets: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Apps & agents' };
+const VIEW_TITLES: Record<string, string> = { home: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Permissions', protean: 'Protean', search: 'Search' };
+/** Old and alternative routes that land on a view under another name. */
+const VIEW_ALIASES: Record<string, string> = { assets: 'home', permissions: 'agents' };
 /** A button that opens a menu of links (the Swap tile, the protocol picker). */
 function menuButton(btnId: string, menuId: string) {
   const btn = document.getElementById(btnId) as HTMLButtonElement;
@@ -886,7 +888,8 @@ function menuButton(btnId: string, menuId: string) {
 
 /** Shows the view the URL's hash names (#/assets, #/chain-84532, …). */
 function route() {
-  const want = location.hash.replace(/^#\/?/, '').replace(/\?.*$/, '') || 'home';
+  const asked = location.hash.replace(/^#\/?/, '').replace(/\?.*$/, '') || 'home';
+  const want = VIEW_ALIASES[asked] ?? asked;
   const views = Array.from(document.querySelectorAll<HTMLElement>('.view'));
   const v = views.find((x) => x.dataset.view === want) ?? views.find((x) => x.dataset.view === 'home');
   views.forEach((x) => x.classList.toggle('on', x === v));
@@ -896,6 +899,7 @@ function route() {
     loadHistory(v.dataset.view).catch(() => {});
     showTokens(v.dataset.view).catch(() => {});
   }
+  markTab(v?.dataset.view ?? 'home');
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
@@ -930,9 +934,6 @@ async function loadHistory(id: string) {
   }
 }
 
-const ICON_ASSETS = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18M16 14.5h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-const ICON_SWAP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13M7 17l-3-3M7 17l3-3M17 20V7M17 7l-3 3M17 7l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ICON_AGENTS = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8V5M9.5 13h.01M14.5 13h.01M9 16.5h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4" r="1.2" fill="currentColor"/></svg>`;
 
 const HL_CARD = `<section class="card" id="hl-card" hidden>
       <div class="row between"><h2>Hyperliquid</h2><span class="pill">testnet</span></div>
@@ -1736,17 +1737,8 @@ async function dashboard() {
         <div class="acct-name" id="acct-name">${esc(short(wallet))}</div>
         <div class="small muted">One passkey, ${all.length} chains.</div>
       </div>
-      <nav class="tiles3">
-        <a class="tile" href="#/assets"><span class="tile-ic">${ICON_ASSETS}</span><b>Assets</b><span class="small muted">${all.length} chains</span></a>
-        <div class="tile-wrap">
-          <button type="button" class="tile" id="swap-tile" aria-haspopup="menu" aria-expanded="false" aria-controls="swap-menu"><span class="tile-ic">${ICON_SWAP}</span><b>Swap <span class="caret" aria-hidden="true">▾</span></b><span class="small muted">NEAR Intents</span></button>
-          <div class="tile-menu" id="swap-menu" role="menu" hidden>
-            <a role="menuitem" href="#/swap"><b>Swap</b><span class="small muted">Trade balances inside NEAR Intents</span></a>
-            <a role="menuitem" href="#/topup"><b>Top up another chain</b><span class="small muted">Move your funds to your address on another chain</span></a>
-          </div>
-        </div>
-        <a class="tile" href="#/agents"><span class="tile-ic">${ICON_AGENTS}</span><b>Apps &amp; agents</b><span class="small muted" id="agents-note">Limits you set</span></a>
-      </nav>
+      <div class="row between"><h2>Your chains</h2><span class="pill">${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</span></div>
+      <div class="chain-grid">${all.map(([id, n]) => chainTile(id, n)).join('')}</div>
       <a class="card alert" id="pending-alert" href="#/agents" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
       <section class="card" id="move-card" hidden>
         <h2>Update available</h2>
@@ -1754,14 +1746,9 @@ async function dashboard() {
         <div class="row end"><button class="primary" id="move">Update with passkey</button></div>
       </section>
     </section>
-    <section class="view" data-view="assets">
-      <a class="back" href="#/">‹ Home</a>
-      <div class="row between"><h1>Assets</h1><span class="pill">${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</span></div>
-      <div class="chain-grid">${all.map(([id, n]) => chainTile(id, n)).join('')}</div>
-    </section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
     <section class="view" data-view="swap">
-      <a class="back" href="#/">‹ Home</a>
+      <a class="card link-card" href="#/topup"><b>Top up another chain</b><span class="small muted">Move your own funds to your address on another chain</span></a>
       <section class="card" id="swap-card">
         <div class="row between"><h1>Swap</h1><span class="pill">NEAR Intents · mainnet quote</span></div>
         <form id="swap" class="stack">
@@ -1774,7 +1761,7 @@ async function dashboard() {
       </section>
     </section>
     <section class="view" data-view="topup">
-      <a class="back" href="#/">‹ Home</a>
+      <a class="back" href="#/swap">‹ Swap</a>
       <section class="card" id="topup-card">
         <div class="row between"><h2>Top up another chain</h2><span class="pill">NEAR Intents · mainnet</span></div>
         <form id="topup" class="stack">
@@ -1787,7 +1774,6 @@ async function dashboard() {
       </section>
     </section>
     <section class="view" data-view="agents">
-      <a class="back" href="#/">‹ Home</a>
       <section class="card" id="pending-card" hidden>
         <h2>Waiting for you</h2>
         <p class="muted small">Requests outside an agent's limits. Nothing happens unless you approve.</p>
@@ -1799,7 +1785,7 @@ async function dashboard() {
         <ul id="queued" class="list"></ul>
       </section>
       <section class="card">
-        <div class="row between wrap-row"><h1>Apps &amp; agents</h1>
+        <div class="row between wrap-row"><h1>Permissions</h1>
           <div class="pick-wrap">
             <button type="button" class="pick" id="protocol-pick" aria-haspopup="menu" aria-expanded="false" aria-controls="protocol-menu"><span>By protocol…</span><span class="caret" aria-hidden="true">▾</span></button>
             <div class="pick-menu" id="protocol-menu" role="menu" hidden>${PROTOCOLS.map((p) => `<a role="menuitem" href="#/p-${p.id}"><span>${esc(p.name)}</span><span class="mono">${esc(p.chain)}</span></a>`).join('')}</div>
@@ -1807,8 +1793,10 @@ async function dashboard() {
         <p class="muted small">NEAR checks every request against the limits you set. Revoke any agent instantly.</p>
         <ul id="sessions" class="list agents"><li class="muted">Loading…</li></ul>
       </section>
+    </section>
+    ${searchViewTop()}
       <section class="card">
-        <h2>Connect an app</h2>
+        <h2>Connect with a link</h2>
         <p class="muted small">Apps and agents ask for access with a permission link. Open it here and you'll see exactly what they ask for before your passkey approves anything.</p>
         <form class="row" id="connect-paste"><input name="link" class="mono" placeholder="${esc(location.origin)}/#/connect?r=…" required><button class="secondary">Open</button></form>
         <details class="small"><summary>Building an agent?</summary>
@@ -1825,10 +1813,13 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
         </details>
       </section>
     </section>
+    ${proteanView()}
     ${protocolViews()}
-    <div id="modal"></div>`);
+    <div id="modal"></div>
+    ${tabBar()}`);
   route();
-  menuButton('swap-tile', 'swap-menu');
+  searchInit();
+  proteanInit();
   menuButton('protocol-pick', 'protocol-menu');
   document.getElementById('add')!.onclick = grantForm;
   (document.getElementById('connect-paste') as HTMLFormElement).onsubmit = (ev) => {
@@ -2249,7 +2240,7 @@ function utxoAddr(chain: string, script: string): string {
 }
 
 /** The non-EVM parts of a grant, briefly, for the agents list. */
-// ---- Apps & agents by protocol: each protocol's page lists the agents that
+// ---- Permissions by protocol: each protocol's page lists the agents that
 // can use it and what they may do there. Access comes from permission links;
 // these pages are for seeing and revoking. ----
 
@@ -2384,11 +2375,146 @@ function grantRequest(g: any, name: string, fromLink: boolean): string {
   </div>`;
 }
 
+// ---- Bottom tabs: Assets, Swap, Permissions, Protean, and the round Search ----
+
+const TAB_ICONS: Record<string, string> = {
+  home: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M16 13h2M3 10h18"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>',
+  agents: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  protean: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+};
+
+function tabBar(): string {
+  const tab = (id: string, href: string, label: string) => `<a class="tab" data-tab="${id}" href="${href}">${TAB_ICONS[id]}<span>${label}</span></a>`;
+  return `<nav class="tabbar" aria-label="Wallet">
+    <div class="tabs">${tab('home', '#/', 'Assets')}${tab('swap', '#/swap', 'Swap')}${tab('agents', '#/agents', 'Permissions')}${tab('protean', '#/protean', 'Protean')}</div>
+    <a class="tab-search" data-tab="search" href="#/search" aria-label="Search protocols">${TAB_ICONS.search}</a>
+  </nav>`;
+}
+
+/** Which tab a view belongs to. */
+function markTab(view: string) {
+  const tab = view === 'topup' ? 'swap' : view.startsWith('chain-') ? 'home' : view.startsWith('p-') ? 'search' : view;
+  document.querySelectorAll<HTMLElement>('[data-tab]').forEach((a) => {
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+}
+
+// ---- Search: find a protocol, see who can use it, or connect with a link ----
+
+const PROTOCOL_KIND: Record<string, string> = {
+  aave: 'Lending', uniswap: 'Swaps', lido: 'Staking', seaport: 'NFTs', polymarket: 'Prediction', hyperliquid: 'Perps',
+  ref: 'Swaps', rhea: 'Lending', nearx: 'Staking', jupiter: 'Swaps', 'phoenix-perps': 'Perps', phoenix: 'Swaps',
+  jito: 'Staking', kamino: 'Lending', tensor: 'NFTs', justlend: 'Lending', sunswap: 'Swaps', tonstakers: 'Staking',
+  evaa: 'Lending', 'xrpl-dex': 'Swaps', 'stellar-dex': 'Swaps', blend: 'Lending', nfts: 'NFTs', payments: 'Payments',
+};
+const KINDS = ['All', 'Lending', 'Swaps', 'Perps', 'Staking', 'NFTs', 'Prediction', 'Payments'];
+
+/** The Search view, left open for the "Connect with a link" card that follows it. */
+function searchViewTop(): string {
+  return `<section class="view" data-view="search">
+      <h1>Connect a protocol</h1>
+      <p class="muted small">Use a protocol yourself from this site, the extension or the app, or give an agent limited access to it.</p>
+      <label class="search-box"><span class="sr">Search protocols</span><input id="proto-q" type="search" placeholder="Search protocols or chains" autocomplete="off"></label>
+      <div class="kinds" id="proto-kinds">${KINDS.map((k, i) => `<button type="button" class="kind" data-kind="${k}" aria-pressed="${i === 0}">${k}</button>`).join('')}</div>
+      <section class="card"><ul class="list protos" id="proto-list"></ul></section>`;
+}
+
+function searchInit() {
+  const q = document.getElementById('proto-q') as HTMLInputElement | null;
+  const list = document.getElementById('proto-list');
+  if (!q || !list) return;
+  let kind = 'All';
+  const draw = () => {
+    const words = q.value.trim().toLowerCase();
+    const rows = PROTOCOLS.filter((p) => (kind === 'All' || PROTOCOL_KIND[p.id] === kind) && (!words || `${p.name} ${p.chain} ${PROTOCOL_KIND[p.id]}`.toLowerCase().includes(words)));
+    list.innerHTML = rows.length
+      ? rows.map((p) => `<li><a class="proto-row" href="#/p-${p.id}"><span class="proto-badge" style="--h:${(p.id.charCodeAt(0) * 47) % 360}">${esc(p.name[0])}</span><span class="grow"><b>${esc(p.name)}</b><span class="small muted">${esc(PROTOCOL_KIND[p.id] ?? '')} · ${esc(p.chain)}</span></span><span class="open">Open ›</span></a></li>`).join('')
+      : '<li class="muted">No protocol matches.</li>';
+  };
+  q.oninput = draw;
+  document.getElementById('proto-kinds')!.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-kind]');
+    if (!b) return;
+    kind = b.dataset.kind!;
+    document.querySelectorAll('#proto-kinds [data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    draw();
+  };
+  draw();
+}
+
+// ---- Protean: the agent. Models, chat and playbooks. The service that runs
+// them isn't live yet, so this view shows the setup and keeps playbook drafts
+// on this device only. Nothing here signs or grants anything. ----
+
+const PLAYBOOKS: { file: string; what: string; draft: string }[] = [
+  { file: 'VOTE.md', what: 'How you vote in your DAOs', draft: '# VOTE.md\n\n## DAOs\n- \n\n## How I vote\n- Yes on:\n- No on:\n- Abstain on:\n\n## Always ask me first\n- Anything that moves treasury funds or changes who controls the DAO\n' },
+  { file: 'PREDICT.md', what: 'Your prediction brain', draft: '# PREDICT.md\n\n## Markets I trade\n- \n\n## When to enter\n- \n\n## When to exit\n- \n\n## Size\n- At most _ USDC on one market\n' },
+  { file: 'PERPS.md', what: 'Perps algorithms and thesis', draft: '# PERPS.md\n\n## Markets and leverage\n- ETH up to 5x\n\n## Entries\n- \n\n## Exits and stops\n- \n' },
+  { file: 'SUBS.md', what: 'Who to pay, how much, how often', draft: '# SUBS.md\n\n| Recipient | Amount | Chain | How often |\n|---|---|---|---|\n|  |  |  |  |\n' },
+  { file: 'TRADE.md', what: 'Your investment thesis', draft: '# TRADE.md\n\n## What to look for\n- \n\n## When to buy\n- \n\n## When to sell\n- \n\n## NFTs\n- Never list below my floor\n' },
+  { file: 'LP.md', what: 'Your yield strategy', draft: '# LP.md\n\n## Where\n- Lend:\n- Stake:\n\n## Rules\n- Keep _ unlent on each chain\n- Borrow at most _% of what I supply\n' },
+  { file: 'BIZ.md', what: 'Treasury processes and schedules', draft: '# BIZ.md\n\n## Receive\n- \n\n## Convert\n- \n\n## Reserves per chain\n- \n\n## Pay\n- \n' },
+  { file: 'AUDIT.md', what: 'Read-only auditor and reports', draft: '# AUDIT.md\n\n## Inflows\n- \n\n## Outflows\n- \n\n## Reports\n- Monthly, quarterly, yearly\n\n## Flag\n- Any agent acting outside its playbook\n' },
+];
+const PB_KEY = (file: string) => `marvii-near:playbook:${file}`;
+const MODELS = [['Marvii Open', "Marvii's open-weight models, free"], ['ChatGPT', 'Your OpenAI API key'], ['Gemini', 'Your Google AI API key'], ['Claude', 'Your Anthropic API key'], ['Grok', 'Your xAI API key']];
+
+function proteanView(): string {
+  return `<section class="view" data-view="protean">
+      <div class="row between"><h1>Protean</h1><span class="pill">Preview</span></div>
+      <p class="muted small">Your agent. It runs the playbooks you turn on, within the permissions you grant, and NEAR checks every action before anything is signed.</p>
+      <section class="card notice-card"><b>Not live yet</b><span class="small">Chatting with Protean, choosing a model and turning playbooks on need the Protean service, which isn't running yet. You can write your playbooks now; drafts stay on this device.</span></section>
+      <section class="card">
+        <h2>Model</h2>
+        <ul class="list">${MODELS.map(([n, w]) => `<li class="row between"><span><b>${esc(n)}</b><br><span class="small muted">${esc(w)}</span></span><button type="button" class="secondary small-btn" disabled>${n === 'Marvii Open' ? 'Use' : 'Connect'}</button></li>`).join('')}</ul>
+        <p class="muted small">Your files and chats go to the model you pick. Wallet keys never do.</p>
+      </section>
+      <section class="card">
+        <h2>Playbooks</h2>
+        <p class="muted small">Markdown files that tell Protean what to do for you. Your permissions still decide what it can do.</p>
+        <div class="playbooks" id="playbooks">${PLAYBOOKS.map((p) => `<details class="pb" data-pb="${p.file}"><summary><span class="mono">${p.file}</span><span class="small muted">${esc(p.what)}</span></summary>
+          <textarea class="mono" rows="12" spellcheck="false" aria-label="${p.file}"></textarea>
+          <div class="row end"><span class="small muted grow" data-pb-note></span><button type="button" class="secondary" data-pb-save>Save draft</button><button type="button" class="primary" disabled title="Needs the Protean service">Turn on</button></div>
+        </details>`).join('')}</div>
+      </section>
+      <form class="chat-box" onsubmit="return false"><input placeholder="Chat with Protean: coming soon" disabled aria-label="Message Protean"><button class="primary" disabled aria-label="Send">↑</button></form>
+    </section>`;
+}
+
+function proteanInit() {
+  const read = (file: string) => {
+    try {
+      return localStorage.getItem(PB_KEY(file));
+    } catch {
+      return null;
+    }
+  };
+  document.querySelectorAll<HTMLElement>('[data-pb]').forEach((el) => {
+    const file = el.dataset.pb!;
+    const area = el.querySelector('textarea')!;
+    const note = el.querySelector<HTMLElement>('[data-pb-note]')!;
+    const saved = read(file);
+    area.value = saved ?? PLAYBOOKS.find((p) => p.file === file)!.draft;
+    note.textContent = saved ? 'Draft saved on this device' : '';
+    el.querySelector<HTMLButtonElement>('[data-pb-save]')!.onclick = () => {
+      try {
+        localStorage.setItem(PB_KEY(file), area.value);
+        note.textContent = 'Draft saved on this device';
+      } catch {
+        note.textContent = "This browser won't save drafts";
+      }
+    };
+  });
+}
+
 /** A page per protocol, filled in by renderProtocols. */
 function protocolViews(): string {
   return PROTOCOLS.map((p) => `
     <section class="view" data-view="p-${p.id}">
-      <a class="back" href="#/agents">‹ Apps &amp; agents</a>
+      <a class="back" href="#/search">‹ Search</a>
       <section class="card">
         <div class="row between"><h1>${esc(p.name)}</h1><span class="pill">${esc(p.chain)}</span></div>
         <p class="muted small">${esc(p.about)}</p>

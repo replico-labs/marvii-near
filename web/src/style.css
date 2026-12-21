@@ -283,3 +283,45 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--mv-iris);
 .ob-arrow { position: fixed; top: 6px; right: 14px; font-size: 40px; line-height: 1; color: var(--mv-iris); pointer-events: none; animation: ob-nudge 1s ease-in-out infinite alternate; }
 @keyframes ob-nudge { from { transform: translate(0, 0); } to { transform: translate(4px, -4px); } }
 @media (prefers-reduced-motion: reduce) { .ob-arrow { animation: none; } }
+
+/* Bottom tabs: a pill of four tabs and a round Search button, as in the design. */
+.shell:has(.tabbar) { padding-bottom: 120px; }
+.tabbar { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30; width: min(608px, calc(100% - 32px)); display: flex; gap: 10px; align-items: center; }
+.tabs { flex: 1; display: flex; height: 64px; padding: 6px; border-radius: 999px; background: var(--mv-surface); border: 1px solid var(--mv-line); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.tab { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; color: var(--mv-ink2); font-size: 11px; font-weight: 600; text-decoration: none; }
+.tab svg, .tab-search svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab[aria-current="page"] { background: color-mix(in srgb, var(--mv-ink) 9%, var(--mv-surface)); color: var(--mv-ink); }
+.tab-search { flex: none; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.tab-search svg { width: 26px; height: 26px; stroke-width: 2.2; }
+.tab-search[aria-current="page"] { background: var(--mv-iris); border-color: var(--mv-iris); color: var(--mv-paper); }
+.tab:focus-visible, .tab-search:focus-visible { outline: 2px solid var(--mv-iris); outline-offset: 2px; }
+@media (max-width: 360px) { .tab span { font-size: 10px; } }
+
+/* A card that is a link (Top up, on Swap). */
+.link-card { display: grid; gap: 2px; color: var(--mv-ink); text-decoration: none; }
+.link-card b::after { content: ' ›'; color: var(--mv-ink2); }
+
+/* Search */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.search-box input { height: 48px; border-radius: 999px; padding: 0 18px; background: var(--mv-surface); }
+.kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: transparent; border: 1px solid var(--mv-line); color: var(--mv-ink); }
+.kind[aria-pressed="true"] { background: var(--mv-ink); border-color: var(--mv-ink); color: var(--mv-paper); }
+.protos li { padding-top: 0; }
+.proto-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--mv-ink); text-decoration: none; }
+.proto-row .grow { display: grid; flex: 1; min-width: 0; }
+.proto-row .open { font-size: 14px; font-weight: 600; color: var(--mv-iris); }
+.proto-badge { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: #fff; background: hsl(var(--h, 250) 45% 45%); }
+
+/* Protean */
+.notice-card { display: grid; gap: 4px; border-color: color-mix(in srgb, var(--mv-brass) 55%, var(--mv-line)); background: color-mix(in srgb, var(--mv-brass) 10%, var(--mv-surface)); }
+.notice-card b { color: var(--mv-brass); }
+.playbooks { display: grid; gap: 8px; }
+.pb { border: 1px solid var(--mv-line); border-radius: 12px; padding: 10px 12px; }
+.pb summary { cursor: pointer; display: grid; gap: 2px; list-style: none; }
+.pb summary::-webkit-details-marker { display: none; }
+.pb textarea { width: 100%; margin-top: 10px; font: 13px/1.55 'Geist Mono Variable', var(--mv-font-mono); padding: 10px; border-radius: 10px; border: 1px solid var(--mv-line); background: var(--mv-paper); color: var(--mv-ink); resize: vertical; }
+.pb .row.end { align-items: center; }
+.chat-box { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--mv-surface); border: 1px solid var(--mv-line); }
+.chat-box input { border: 0; background: none; padding: 0; }
+.chat-box button { width: 40px; height: 40px; padding: 0; border-radius: 50%; }
