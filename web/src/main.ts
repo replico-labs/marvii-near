@@ -188,6 +188,125 @@ async function listTokens(key: string, address: string): Promise<ListedToken[] |
     return null;
   }
 }
+/** Bundled logos by coin symbol (icons.ts holds chain logos and a few coins). */
+const COIN_ICON: Record<string, string> = {
+  NEAR: 'chain-near', WNEAR: 'chain-near', ETH: 'ETH', WETH: 'ETH', USDC: 'USDC', 'USDC.E': 'USDC', AUSDC: 'USDC', USDT: 'USDT',
+  BTC: 'chain-bitcoin', WBTC: 'chain-bitcoin', SOL: 'chain-solana', TRX: 'chain-tron', XRP: 'chain-xrp', TON: 'chain-ton', GRAM: 'chain-ton',
+  XLM: 'chain-stellar', ADA: 'chain-cardano', LTC: 'chain-litecoin', DOGE: 'chain-dogecoin', BCH: 'chain-bitcoin-cash', ZEC: 'chain-zcash',
+  BNB: 'chain-97', POL: 'chain-80002', AVAX: 'chain-43113', MON: 'chain-10143', HYPE: 'chain-998',
+};
+/** Bundled logos by chain, under the names and codes the app uses for them. */
+const CHAIN_ICON: Record<string, string> = {
+  near: 'chain-near', base: 'chain-84532', eth: 'chain-11155111', ethereum: 'chain-11155111', arb: 'chain-421614', arbitrum: 'chain-421614',
+  op: 'chain-11155420', optimism: 'chain-11155420', bsc: 'chain-97', bnb: 'chain-97', 'bnb chain': 'chain-97', pol: 'chain-80002', polygon: 'chain-80002',
+  avax: 'chain-43113', avalanche: 'chain-43113', monad: 'chain-10143', hyperevm: 'chain-998', hyperliquid: 'chain-998',
+  btc: 'chain-bitcoin', bitcoin: 'chain-bitcoin', sol: 'chain-solana', solana: 'chain-solana', tron: 'chain-tron', xrp: 'chain-xrp',
+  ton: 'chain-ton', stellar: 'chain-stellar', cardano: 'chain-cardano', ltc: 'chain-litecoin', litecoin: 'chain-litecoin',
+  doge: 'chain-dogecoin', dogecoin: 'chain-dogecoin', bch: 'chain-bitcoin-cash', 'bitcoin cash': 'chain-bitcoin-cash', zec: 'chain-zcash', zcash: 'chain-zcash',
+};
+/** A coin's logo, with its chain's logo in the corner when the coin lives on
+ *  a chain that isn't its own (USDC on Base). A coloured letter if we have none. */
+/** Coins whose own chain's logo differs from the coin's (no corner badge there). */
+const COIN_HOME: Record<string, string> = { ETH: 'chain-11155111', WETH: 'chain-11155111' };
+let svgCopies = 0;
+/** A bundled SVG with its gradient ids made unique, so a copy inside a hidden
+ *  view can't break the ones that are shown. */
+function svgCopy(svg: string): string {
+  const n = ++svgCopies;
+  return svg.replace(/id="([^"]+)"/g, `id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`).replace(/href="#([^"]+)"/g, `href="#$1-${n}"`);
+}
+function coinLogo(sym: string, chain = '', size = 32): string {
+  const key = COIN_ICON[sym.toUpperCase()];
+  const ck = CHAIN_ICON[chain.toLowerCase()];
+  const face = key && ICONS[key]
+    ? svgCopy(ICONS[key])
+    : `<span class="coin-letter" style="background: ${coinTint(sym.toUpperCase())}">${esc((sym || '?')[0].toUpperCase())}</span>`;
+  const home = COIN_HOME[sym.toUpperCase()] ?? key;
+  const corner = ck && ck !== home && ICONS[ck] ? `<span class="coin-chain">${svgCopy(ICONS[ck])}</span>` : '';
+  return `<span class="coin-logo" style="--s: ${size}px" aria-hidden="true">${face}${corner}</span>`;
+}
+/** What a picker option shows: symbol and chain from `data-sym`/`data-chain`,
+ *  else from text like "USDC · Base" or "USDC (12.5)". */
+function optionInfo(o: HTMLOptionElement) {
+  const text = (o.textContent ?? '').trim();
+  const [head, chainPart] = text.split(' · ');
+  const bal = head.match(/\(([^)]*)\)\s*$/)?.[1] ?? '';
+  const sym = o.dataset.sym ?? head.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+perps$/, '');
+  return { sym, chain: o.dataset.chain ?? chainPart ?? '', name: head.replace(/\s*\([^)]*\)\s*$/, ''), sub: o.dataset.sub ?? (chainPart ? `on ${chainPart}` : bal ? `${bal} available` : '') };
+}
+/** Swaps a select's plain system list for a sheet with coin logos. The
+ *  select keeps its value and its change handler; only the opening changes.
+ *  `badge` (optional) is the pill's coin badge, which gets the logo too. */
+function logoPicker(sel: HTMLSelectElement, title: string, badge?: HTMLElement | null, chainOf?: (o: HTMLOptionElement) => string) {
+  const info = (o: HTMLOptionElement) => {
+    const i = optionInfo(o);
+    return chainOf ? { ...i, chain: chainOf(o) } : i;
+  };
+  if (badge && sel.selectedOptions[0]) {
+    const i = info(sel.selectedOptions[0]);
+    badge.outerHTML = coinLogo(i.sym, i.chain, badge.offsetWidth || 32);
+  }
+  if (sel.dataset.picker) return;
+  sel.dataset.picker = '1';
+  sel.tabIndex = -1;
+  sel.style.pointerEvents = 'none';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pick-btn';
+  btn.setAttribute('aria-label', `${sel.getAttribute('aria-label') ?? title}: ${sel.selectedOptions[0]?.textContent ?? ''}`);
+  btn.setAttribute('aria-haspopup', 'dialog');
+  sel.after(btn);
+  btn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openPicker(sel, title, info);
+  };
+}
+function openPicker(sel: HTMLSelectElement, title: string, info: (o: HTMLOptionElement) => ReturnType<typeof optionInfo>) {
+  const opts = Array.from(sel.options).filter((o) => !o.disabled);
+  const wrap = document.createElement('div');
+  wrap.className = 'picker-backdrop';
+  const items = opts.map((o) => {
+    const i = info(o);
+    const on = o.value === sel.value;
+    return `<li><button type="button" data-v="${esc(o.value)}" data-find="${esc(`${i.name} ${i.chain}`.toLowerCase())}"${on ? ' aria-current="true"' : ''}>${coinLogo(i.sym, i.chain, 40)}<span class="pick-text"><b>${esc(i.name || 'None')}</b>${i.sub ? `<span>${esc(i.sub)}</span>` : ''}</span>${on ? '<span class="pick-on" aria-hidden="true">✓</span>' : ''}</button></li>`;
+  }).join('');
+  wrap.innerHTML = `<div class="picker" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="picker-head"><h2>${esc(title)}</h2><button type="button" class="picker-close" aria-label="Close">✕</button></div>
+    ${opts.length > 7 ? '<input type="search" class="picker-find" placeholder="Search" aria-label="Search">' : ''}
+    <ul>${items}</ul></div>`;
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener('keydown', onKey);
+    (sel.nextElementSibling as HTMLElement | null)?.focus?.();
+  };
+  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  document.addEventListener('keydown', onKey);
+  wrap.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    if (t === wrap || t.closest('.picker-close')) return close();
+    const b = t.closest<HTMLButtonElement>('button[data-v]');
+    if (!b) return;
+    close();
+    if (sel.value !== b.dataset.v) {
+      sel.value = b.dataset.v!;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+  const find = wrap.querySelector<HTMLInputElement>('.picker-find');
+  if (find) find.oninput = () => {
+    const q = find.value.trim().toLowerCase();
+    wrap.querySelectorAll<HTMLElement>('button[data-v]').forEach((b) => (b.parentElement!.hidden = !!q && !b.dataset.find!.includes(q)));
+  };
+  document.body.append(wrap);
+  (wrap.querySelector<HTMLElement>('[aria-current]') ?? wrap.querySelector<HTMLElement>('button[data-v]'))?.focus();
+}
+
+// The Assets headline's "Show mainnet prices" / "Hide" button (testnet).
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest?.<HTMLElement>('.price-toggle');
+  if (b) setTestPrices(b.dataset.prices === '1');
+});
 // A logo that fails to load becomes its letter.
 document.addEventListener('error', (e) => {
   const img = e.target;
@@ -859,18 +978,71 @@ let chainList: [string, string][] = [];
 const natives: Record<string, { amount: number; sym: string; text: string }> = {};
 /** How Send starts on each chain (undefined: Send isn't built there yet). */
 const sendKeys: Record<string, number | string | undefined> = {};
-/** Mainnet USD prices by symbol, from NEAR Intents' token list. Used on mainnet only. */
+/** Mainnet USD prices by symbol, from NEAR Intents' token list. On testnet
+ *  only when the viewer turns on "mainnet prices" (test coins have no value). */
 const prices: Record<string, number> = {};
+const TEST_PRICES_KEY = 'marvii-near:mainnet-prices';
+let testPrices = (() => {
+  try {
+    return localStorage.getItem(TEST_PRICES_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+/** Whether amounts show in dollars: always on mainnet, by choice on testnet. */
+const showPrices = () => cfg.chain_id === 'mainnet' || testPrices;
+/** True when testnet balances are priced at mainnet prices (and must say so). */
+const borrowedPrices = () => cfg.chain_id !== 'mainnet' && testPrices;
 
 function loadPrices() {
-  if (cfg.chain_id !== 'mainnet') return;
+  if (!showPrices()) return;
   get(`${RELAYER}/intents/tokens`)
     .then((t: IntentsToken[]) => {
+      if (!showPrices()) return;
       for (const x of t) if (x.price && !(x.symbol.toUpperCase() in prices)) prices[x.symbol.toUpperCase()] = x.price;
       if (prices.WNEAR && !prices.NEAR) prices.NEAR = prices.WNEAR;
-      renderAssets();
+      pricesChanged();
     })
     .catch(() => {});
+}
+
+/** Turns mainnet prices on testnet on or off, and redraws what shows dollars. */
+function setTestPrices(on: boolean) {
+  testPrices = on;
+  try {
+    localStorage.setItem(TEST_PRICES_KEY, on ? '1' : '0');
+  } catch {
+    /* the choice lasts until the page closes */
+  }
+  if (on) loadPrices();
+  else {
+    for (const k of Object.keys(prices)) delete prices[k];
+    pricesChanged();
+  }
+}
+function pricesChanged() {
+  renderAssets();
+  if (document.querySelector('.view.on')?.getAttribute('data-view') === 'bychain') drawByChain();
+  drawPriceSetting();
+}
+/** The "Prices" row on the Account screen (testnet only). */
+function drawPriceSetting() {
+  const view = document.querySelector('[data-view="settings"]');
+  if (!view || cfg.chain_id === 'mainnet') return;
+  let row = view.querySelector<HTMLButtonElement>('#price-setting');
+  if (!row) {
+    const network = Array.from(view.querySelectorAll('section > div')).find((d) => d.firstElementChild?.textContent === 'Network');
+    if (!network) return;
+    network.insertAdjacentHTML('afterend', '<button type="button" id="price-setting" class="setting-row"></button>');
+    row = view.querySelector<HTMLButtonElement>('#price-setting')!;
+    row.onclick = () => setTestPrices(!testPrices);
+    // The page is now taller than the phone: sign-out follows the list instead of sitting on it.
+    const foot = view.querySelector<HTMLElement>(':scope > div[style*="position: absolute"]');
+    if (foot) foot.style.cssText = 'margin: 24px 0 28px; text-align: center';
+  }
+  row.setAttribute('role', 'switch');
+  row.setAttribute('aria-checked', String(testPrices));
+  row.innerHTML = `<span><span class="setting-name">Show mainnet prices</span><span class="setting-note">Test coins have no value. This shows what the same amounts would be worth on mainnet.</span></span><span class="switch" aria-hidden="true"></span>`;
 }
 
 function noteHolding(id: string, native: string) {
@@ -916,11 +1088,11 @@ function renderAssets() {
     const sym = h.sym.toUpperCase();
     const usd = usdOf(id);
     return {
-      href: `#/${id}`, badge: (COIN_NAMES[sym] ?? sym)[0], tint: coinTint(sym), name: COIN_NAMES[sym] ?? h.sym, amount: h.text, chain,
-      usd: usd !== undefined ? fmtUsd(usd) : mainnet ? 'No price' : 'Test coin', move: '', moveColor: 'var(--mv-ink2)',
+      href: `#/${id}`, sym, badge: (COIN_NAMES[sym] ?? sym)[0], tint: coinTint(sym), name: COIN_NAMES[sym] ?? h.sym, amount: h.text, chain,
+      usd: usd !== undefined ? fmtUsd(usd) : showPrices() ? 'No price' : 'Test coin', move: '', moveColor: 'var(--mv-ink2)',
     };
   });
-  if (!rows.length) rows.push({ href: '#/', badge: '·', tint: 'var(--mv-line)', name: loading ? 'Loading balances…' : 'Nothing here yet', amount: loading ? `${loading} chains to go` : 'Add funds to get started', chain: 'Marvii', usd: '', move: '', moveColor: '' });
+  if (!rows.length) rows.push({ href: '#/', sym: '', badge: '·', tint: 'var(--mv-line)', name: loading ? 'Loading balances…' : 'Nothing here yet', amount: loading ? `${loading} chains to go` : 'Add funds to get started', chain: 'Marvii', usd: '', move: '', moveColor: '' });
   const vals = chainList.map(([id]) => usdOf(id)).filter((v): v is number => v !== undefined);
   const name = deposits['chain-near']?.name ?? short(wallet);
   const parts = document.getElementById('home-parts')!;
@@ -931,10 +1103,19 @@ function renderAssets() {
   }
   box.innerHTML = SCREENS.Main({
     initial: name[0].toLowerCase(), name, network: `All chains · ${mainnet ? 'mainnet' : 'testnet'}`,
-    total: mainnet ? fmtUsd(vals.reduce((a, b) => a + b, 0)) : `${chainList.length} chains`,
-    changeHtml: mainnet ? '' : '<span style="color: var(--mv-ink2); font-size: 17px; font-weight: 500">Test coins have no value</span>',
+    total: showPrices() ? fmtUsd(vals.reduce((a, b) => a + b, 0)) : `${chainList.length} chains`,
+    changeHtml: mainnet
+      ? ''
+      : testPrices
+        ? '<span class="price-note">At mainnet prices</span> <button type="button" class="price-toggle" data-prices="0">Hide</button>'
+        : '<span class="price-note">Test coins have no value</span> <button type="button" class="price-toggle" data-prices="1">Show mainnet prices</button>',
     assets: rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' })),
   });
+  // Coin logos in place of the board's letter badges.
+  for (const r of rows as { href: string; sym?: string; chain: string }[]) {
+    const b = r.sym ? box.querySelector<HTMLElement>(`a[href="${r.href}"] > div`) : null;
+    if (b) b.outerHTML = coinLogo(r.sym!, r.chain, 42);
+  }
   const cards = document.getElementById('home-cards')!;
   cards.append(document.getElementById('pending-alert')!, document.getElementById('move-card')!);
   document.getElementById('scan-btn')!.onclick = (e) => {
@@ -1173,9 +1354,9 @@ function drawByChain() {
   const mainnet = cfg.chain_id === 'mainnet';
   const held = chainList.filter(([id]) => natives[id]?.amount > 0);
   held.sort((a, b) => (usdOf(b[0]) ?? 0) - (usdOf(a[0]) ?? 0));
-  const money = (id: string) => (usdOf(id) !== undefined ? fmtUsd(usdOf(id)!) : mainnet ? '' : 'Test coin');
+  const money = (id: string) => (usdOf(id) !== undefined ? fmtUsd(usdOf(id)!) : showPrices() ? '' : 'Test coin');
   box.innerHTML = SCREENS.ByChain({
-    total: mainnet ? fmtUsd(chainList.map(([id]) => usdOf(id) ?? 0).reduce((x, y) => x + y, 0)) : `${held.length} with funds`,
+    total: showPrices() ? fmtUsd(chainList.map(([id]) => usdOf(id) ?? 0).reduce((x, y) => x + y, 0)) : `${held.length} with funds`,
     chains: held.map(([id, name]) => {
       const addr = deposits[id]?.name ?? deposits[id]?.address ?? '';
       const tokens = (chainTokens[id] ?? []).map((t) => ({ n: t.n, v: t.verified ? (mainnet ? '' : 'Test coin') : 'Unverified' }));
@@ -1262,6 +1443,7 @@ function sendPage(id: string) {
   if (sel) {
     sel.setAttribute('style', SEL.slice(7, -1));
     slot('asset', sel);
+    logoPicker(sel, `Send on ${name}`, null, () => name);
   } else f.querySelector('[data-slot="asset"]')?.remove();
   const tokenCard = f.querySelectorAll('section')[0] as HTMLElement;
   const hint = document.getElementById('to-hint')!;
@@ -1270,8 +1452,8 @@ function sendPage(id: string) {
   const paint = () => {
     const sym = symNow();
     const [badge, info] = [tokenCard.children[0] as HTMLElement, tokenCard.children[1] as HTMLElement];
-    badge.textContent = (sym || name || '?')[0];
-    badge.style.background = coinTint(sym.toUpperCase());
+    badge.innerHTML = coinLogo(sym || name, name, badge.offsetWidth || 42);
+    badge.style.background = 'none';
     info.children[0].textContent = sym;
     info.children[1].textContent = balNow() ? `${balNow()} available` : '';
     document.getElementById('amt-sym')!.textContent = ` ${sym}`;
@@ -1289,7 +1471,7 @@ function sendPage(id: string) {
     }
     const n = Number(amt.value);
     const u = unitUsd();
-    if (usdEl) usdEl.textContent = u !== undefined && n > 0 ? `≈ ${fmtUsd(n * u)}` : !mainnet && n > 0 ? 'Test coin, no value' : '\u00a0';
+    if (usdEl) usdEl.textContent = u !== undefined && n > 0 ? `≈ ${fmtUsd(n * u)}${borrowedPrices() ? ' at mainnet prices' : ''}` : !showPrices() && n > 0 ? 'Test coin, no value' : '\u00a0';
     const known = recent.includes(to.value.trim());
     hint.textContent = known ? 'Sent before from this device' : `An address on ${name}`;
     hint.style.color = known ? 'var(--mv-success)' : 'var(--mv-ink2)';
@@ -1358,7 +1540,7 @@ function drawChain(id: string) {
   const title = COIN_NAMES[sym] ?? name;
   el.innerHTML = SCREENS.Token({
     title, sub: `on ${name}${mainnet ? '' : ' testnet'}`, priceDisplay: 'none', price: '', priceMoveHtml: '', ranges: [], line: '', area: '',
-    tint: coinTint(sym), badge: title[0], balance: h?.text ?? '…', usd: usd !== undefined ? fmtUsd(usd) : h ? (mainnet ? 'No price' : 'Test coin') : '',
+    tint: coinTint(sym), badge: title[0], balance: h?.text ?? '…', usd: usd !== undefined ? fmtUsd(usd) : h ? (showPrices() ? 'No price' : 'Test coin') : '',
     usdMove: '', usdMoveColor: 'var(--mv-ink2)',
     acts: [
       { label: 'Receive', href: '#/', attrHtml: `data-deposit="${id}"` },
@@ -2191,6 +2373,10 @@ function swapCard() {
       note: 'Quote only for now: swaps run on balances this account holds in NEAR Intents. To move funds between chains, use Top up a chain.',
     });
     const f = document.getElementById('swap') as HTMLFormElement;
+    for (const [n, t] of [['from', 'You pay with'], ['to', 'You receive']]) {
+      const s = f.elements.namedItem(n) as HTMLSelectElement;
+      logoPicker(s, t, s.closest('label')?.querySelector<HTMLElement>(':scope > span'));
+    }
     (f.elements.namedItem('from') as HTMLSelectElement).onchange = (e) => {
       from = Number((e.target as HTMLSelectElement).value);
       recv = '0';
@@ -2307,6 +2493,10 @@ function topupCard() {
       noteHtml: `Your passkey approves the exact transfer. These are real mainnet funds.<span id="topup-status" style="display: block"></span>`,
     });
     const f = document.getElementById('topup') as HTMLFormElement;
+    for (const [n, t] of [['from', 'Top up from'], ['to', 'Top up to']]) {
+      const s = f.elements.namedItem(n) as HTMLSelectElement;
+      logoPicker(s, t, s.closest('label')?.querySelector<HTMLElement>(':scope > span'));
+    }
     const reset = () => {
       quoted = null;
       facts = [];
@@ -2455,6 +2645,7 @@ async function dashboard() {
   route();
   searchInit();
   mockupScreens();
+  drawPriceSetting();
   renderAssets();
   drawPerms();
   renderProtocols([]);
