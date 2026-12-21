@@ -739,14 +739,26 @@ function depositSheet(id: string) {
   const evm = EVM_CHAINS.some((c) => `chain-${c.id}` === id);
   const note = id === 'chain-near'
     ? d.name ? 'Send NEAR or tokens to this name from any wallet or exchange. It forwards everything to your account.' : 'Some NEAR wallets don\'t accept this address yet. Choose a name in the NEAR row for one that works everywhere.'
-    : evm ? `The same address works on every EVM chain here. Send only on ${esc(chain)} test network.` : `Send only ${esc(chain)} test network coins to this address.`;
+    : evm ? `The same address works on every EVM chain Marvii supports. Only send EVM tokens here${cfg.chain_id === 'mainnet' ? '' : ', on test networks'}.` : `Send only ${esc(chain)}${cfg.chain_id === 'mainnet' ? '' : ' test network'} coins to this address.`;
   const grouped = /^0x[0-9a-f]{40}$/i.test(shown) ? shown.replace(/(.{4})/g, '$1 ').trim() : shown;
+  // One chip per address: NEAR, one for every EVM chain (same address), then each other chain.
+  const firstEvm = chainList.find(([x]) => EVM_CHAINS.some((c) => `chain-${c.id}` === x))?.[0];
+  const chips = chainList
+    .filter(([x]) => !EVM_CHAINS.some((c) => `chain-${c.id}` === x) || x === firstEvm)
+    .map(([x, n]) => {
+      const label = x === firstEvm ? 'EVM' : n;
+      const on = x === id || (evm && x === firstEvm);
+      return `<button type="button" class="kind" ${deposits[x]?.address ? `data-deposit="${x}"` : 'disabled'} aria-pressed="${on}">${esc(label)}</button>`;
+    })
+    .join('');
+  const where = evm ? 'EVM' : chain;
   document.getElementById('modal')!.innerHTML = `
-    <div class="backdrop"><div class="card sheet deposit">
-      <div class="sheet-head"><h2>Receive on ${esc(chain)}</h2><button type="button" class="icon-btn" id="cancel" aria-label="Close">${CLOSE_ICON}</button></div>
+    <div class="backdrop"><div class="card sheet deposit page-sheet">
+      <div class="sheet-head"><button type="button" class="icon-btn" id="cancel" aria-label="Back">${CHEV_LEFT}</button><h2>Receive</h2></div>
+      <div class="chip-scroll">${chips}</div>
       <div class="qr-card">
         <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div>
-        <div class="small muted">Your ${esc(chain)} ${d.name ? 'name' : 'address'}</div>
+        <div class="small muted">Your ${esc(where)} ${d.name ? 'name' : 'address'}</div>
         <p class="mono addr-full">${esc(grouped)}</p>
         ${d.name ? `<p class="small muted break">Account ${esc(d.address)}</p>` : ''}
       </div>
@@ -756,6 +768,7 @@ function depositSheet(id: string) {
   document.getElementById('cancel')!.onclick = () => (document.getElementById('modal')!.innerHTML = '');
   const sh = document.getElementById('share');
   if (sh) sh.onclick = () => navigator.share({ text: shown }).catch(() => {});
+  document.querySelector('.chip-scroll [aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // ---- Assets home: the account, a headline, quick actions, and every chain as a row ----
@@ -798,13 +811,21 @@ const usdOf = (id: string) => {
 };
 const fmtUsd = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Coin names by symbol, for the asset list ("Ether", "0.12 ETH · Base"). */
+const COIN_NAMES: Record<string, string> = {
+  NEAR: 'NEAR', ETH: 'Ether', BTC: 'Bitcoin', SOL: 'Solana', TRX: 'TRON', XLM: 'Stellar Lumens', TON: 'Toncoin', XRP: 'XRP', ADA: 'Cardano',
+  LTC: 'Litecoin', DOGE: 'Dogecoin', BCH: 'Bitcoin Cash', ZEC: 'Zcash', POL: 'POL', AVAX: 'Avalanche', BNB: 'BNB', MON: 'Monad', HYPE: 'HYPE',
+};
+/** A chain's logo in a round badge, or its first letter. */
+const coinBadge = (id: string, name: string) => `<span class="coin-badge" aria-hidden="true">${ICONS[id] ?? `<b>${esc(name[0])}</b>`}</span>`;
 function assetRow(id: string, name: string) {
   const h = natives[id];
-  const icon = ICONS[id] ? `<span class="coin" aria-hidden="true">${ICONS[id]}</span>` : `<span class="coin token-letter" aria-hidden="true">${esc(name[0])}</span>`;
   const usd = usdOf(id);
-  const right = h ? (usd !== undefined ? `<b>${fmtUsd(usd)}</b>` : `<b>${esc(h.text)}</b>`) : '<span class="muted">…</span>';
-  const sub = h && usd !== undefined ? esc(h.text) : cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet';
-  return `<a class="asset-row" href="#/${id}">${icon}<span class="grow"><b>${esc(name)}</b><span class="small muted">${sub}</span></span><span class="right">${right}</span></a>`;
+  const sym = h?.sym ?? '';
+  const title = COIN_NAMES[sym.toUpperCase()] ?? (sym || name);
+  const sub = h ? `${esc(h.text)} · ${esc(name)}` : `${esc(name)} · loading…`;
+  const right = usd !== undefined ? `<b>${fmtUsd(usd)}</b>` : h ? `<span class="small muted">${cfg.chain_id === 'mainnet' ? 'No price' : 'Test coin'}</span>` : '';
+  return `<a class="asset-row" href="#/${id}">${coinBadge(id, name)}<span class="grow"><b>${esc(title)}</b><span class="small muted">${sub}</span></span><span class="right">${right}</span></a>`;
 }
 
 function renderAssets() {
@@ -844,31 +865,42 @@ function renderAssets() {
 function pickSheet(kind: 'add' | 'receive' | 'send') {
   const modal = document.getElementById('modal')!;
   const close = '<div class="row end"><button class="secondary" id="cancel">Close</button></div>';
+  if (kind === 'receive') return depositSheet('chain-near');
+  const which = kind as string;
   if (kind === 'add') {
-    modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet">
-      <h2>Add funds</h2>
-      <button type="button" class="pick-row" data-pick="receive"><b>From another wallet or an exchange</b><span class="small muted">Show your address or QR code on any chain</span></button>
-      <a class="pick-row" href="#/topup"><b>Top up another chain</b><span class="small muted">Move funds you already hold to another chain</span></a>
-      <a class="pick-row" href="#/swap"><b>Swap</b><span class="small muted">Change one token for another</span></a>
-      ${close}</div></div>`;
+    const way = (tag: string, cls: string, attrs: string, ic: string, title: string, sub: string) =>
+      `<${tag} class="way" ${attrs}><span class="way-ic ${cls}">${ic}</span><span class="grow"><b>${title}</b><span class="small muted">${sub}</span></span><span class="ext" aria-hidden="true">${CHEV_RIGHT}</span></${tag}>`;
+    modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet page-sheet">
+      <div class="sheet-head"><button type="button" class="icon-btn" id="cancel" aria-label="Back">${CHEV_LEFT}</button><h2>Add funds</h2></div>
+      <p class="sheet-intro">Choose how you want to bring money into your wallet.</p>
+      ${way('button', 'w-iris', 'type="button" disabled', Q_ICONS.add, 'Buy with card or bank', 'Not available yet')}
+      ${way('button', 'w-blue', 'type="button" data-deposit="chain-near"', Q_ICONS.receive, 'From an exchange', 'Withdraw from your exchange to your address')}
+      ${way('button', 'w-green', 'type="button" data-deposit="chain-near"', SCAN_ICON, 'From another wallet', 'Show your address or QR code')}
+      ${way('a', 'w-brass', 'href="#/topup"', Q_ICONS.swap, 'Top up another chain', 'Move your funds to your address on another chain')}
+      ${way('a', 'w-ink', 'href="#/swap"', Q_ICONS.swap, 'Swap', 'Change one token for another')}
+      ${cfg.chain_id === 'mainnet' ? '' : '<div class="card notice-card"><b>Testnet</b><span class="small">These are test tokens with no real value.</span></div>'}
+      </div></div>`;
   } else {
     const rows = chainList.map(([id, n]) => {
       const h = natives[id];
-      const can = kind === 'receive' ? !!deposits[id]?.address : sendKeys[id] !== undefined;
-      const attr = kind === 'receive' ? `data-deposit="${id}"` : `data-send="${esc(String(sendKeys[id]))}"`;
+      const can = which === 'receive' ? !!deposits[id]?.address : sendKeys[id] !== undefined;
+      const attr = which === 'receive' ? `data-deposit="${id}"` : `data-send="${esc(String(sendKeys[id]))}"`;
       const icon = ICONS[id] ? `<span class="coin small" aria-hidden="true">${ICONS[id]}</span>` : '';
-      const note = can ? esc(h?.text ?? '') : kind === 'send' && h ? 'Not yet' : 'Loading…';
+      const note = can ? esc(h?.text ?? '') : which === 'send' && h ? 'Not yet' : 'Loading…';
       return `<button type="button" class="pick-chain" ${can ? attr : 'disabled'}>${icon}<span class="grow">${esc(n)}</span><span class="small muted">${note}</span></button>`;
     });
     modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet">
-      <h2>${kind === 'receive' ? 'Receive on which chain?' : 'Send from which chain?'}</h2>
+      <h2>${which === 'receive' ? 'Receive on which chain?' : 'Send from which chain?'}</h2>
       <div class="pick-list">${rows.join('')}</div>
       ${close}</div></div>`;
   }
   document.getElementById('cancel')!.onclick = () => (modal.innerHTML = '');
-  modal.querySelectorAll('a.pick-row').forEach((a) => a.addEventListener('click', () => (modal.innerHTML = '')));
+  modal.querySelectorAll('a.pick-row, a.way').forEach((a) => a.addEventListener('click', () => (modal.innerHTML = '')));
 }
 
+const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+const CHEV_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const CHECK_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CHEV_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const SCAN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M8 12h8"/></svg>';
@@ -891,6 +923,23 @@ function ago(ms: number): string {
 
 let activityAt = 0;
 let activityChain = 'All';
+/** Contract method names as words ("ExactInputSingle" → "Swap"). */
+function humanLabel(l: string): string {
+  if (/^(exact(input|output)(single)?|multicall|swap.*)$/i.test(l)) return 'Swap';
+  if (/^approve$/i.test(l)) return 'Allowed a token';
+  if (/^[a-z]+[A-Z]/.test(l) || /^[A-Z][a-z]+[A-Z]/.test(l)) return l.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+  return l;
+}
+/** "Today, 09:12", "Yesterday, 18:40", "26 Nov, 01:46" */
+function whenText(t: number): string {
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return `Today, ${hm}`;
+  if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString()) return `Yesterday, ${hm}`;
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${hm}`;
+}
+const ACT_KINDS = ['All', 'Sent', 'Received', 'Swaps', 'Other'];
+const actKind = (l: string) => (/^sent/i.test(l) ? 'Sent' : /^received/i.test(l) ? 'Received' : humanLabel(l) === 'Swap' || /swap/i.test(l) ? 'Swaps' : 'Other');
 let activityItems: (HistoryItem & { chain: string })[] = [];
 async function loadActivity() {
   const list = document.getElementById('act-list');
@@ -911,9 +960,8 @@ async function loadActivity() {
 function drawActivity() {
   const list = document.getElementById('act-list')!;
   const chips = document.getElementById('act-chains')!;
-  const names = ['All', ...new Set(activityItems.map((t) => t.chain))];
-  chips.innerHTML = names.map((n) => `<button type="button" class="kind" data-act-chain="${esc(n)}" aria-pressed="${n === activityChain}">${esc(n)}</button>`).join('');
-  const shown = activityItems.filter((t) => activityChain === 'All' || t.chain === activityChain);
+  chips.innerHTML = ACT_KINDS.map((n) => `<button type="button" class="kind" data-act-chain="${esc(n)}" aria-pressed="${n === activityChain}">${esc(n)}</button>`).join('');
+  const shown = activityItems.filter((t) => activityChain === 'All' || actKind(t.label) === activityChain);
   if (!shown.length) {
     list.innerHTML = '<p class="muted small">Nothing yet.</p>';
     return;
@@ -926,8 +974,9 @@ function drawActivity() {
   const groups = new Map<string, typeof shown>();
   for (const t of shown) groups.set(day(t.time), [...(groups.get(day(t.time)) ?? []), t]);
   list.innerHTML = [...groups].map(([d, items]) => `<div class="sec-label">${esc(d)}</div><div class="card act-card">${items.map((t) => {
-    const ic = /^received/i.test(t.label) ? ARROW_DOWN : /^sent/i.test(t.label) ? ARROW_UP : Q_ICONS.swap;
-    return `<a class="act-row" href="${esc(t.link)}" target="_blank" rel="noopener"><span class="act-badge${t.ok === false ? ' bad' : ''}">${ic}</span><span class="grow"><b>${esc(t.label)}</b><span class="small muted">${t.time ? esc(new Date(t.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })) : ''}${t.ok === false ? ' · failed' : ''}</span></span><span class="small muted">${esc(t.chain)}</span></a>`;
+    const k = actKind(t.label);
+    const ic = k === 'Received' ? ARROW_DOWN : k === 'Sent' ? ARROW_UP : k === 'Swaps' ? Q_ICONS.swap : CHECK_SMALL;
+    return `<a class="act-row" href="${esc(t.link)}" target="_blank" rel="noopener"><span class="act-badge k-${k.toLowerCase()}${t.ok === false ? ' bad' : ''}">${ic}</span><span class="grow"><b>${esc(humanLabel(t.label))}</b><span class="small muted">${t.time ? esc(new Date(t.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })) : ''}${t.ok === false ? ' · failed' : ''}</span></span><span class="small muted">${esc(t.chain)}</span></a>`;
   }).join('')}</div>`).join('');
 }
 
@@ -937,12 +986,14 @@ function drawActivity() {
 let sendTo = '';
 function scanSheet() {
   const modal = document.getElementById('modal')!;
-  modal.innerHTML = `<div class="backdrop"><div class="card sheet scan-sheet">
-    <div class="sheet-head"><h2>Scan</h2><button type="button" class="icon-btn" id="cancel" aria-label="Close">${CLOSE_ICON}</button></div>
-    <div class="scan-box" id="scan-box"><video playsinline muted></video><span class="scan-frame"></span></div>
-    <p class="small muted center" id="scan-note">Point the camera at an address or a Marvii permission link.</p>
-    <form class="row" id="scan-paste"><input name="v" class="mono" placeholder="Or paste it here" autocomplete="off" autocapitalize="none" spellcheck="false" required><button class="secondary">Go</button></form>
+  const Detector = (window as any).BarcodeDetector;
+  modal.innerHTML = `<div class="backdrop"><div class="card sheet scan-sheet page-sheet">
+    <div class="scan-head"><button type="button" class="icon-btn" id="cancel" aria-label="Close">${CLOSE_ICON}</button><h2>Scan</h2><span></span></div>
+    <div class="scan-box" id="scan-box"><video playsinline muted></video><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><span class="scan-line"></span></div>
+    <div class="scan-text"><b>Point at a QR code</b><p class="small muted" id="scan-note">A wallet address to send to, or a Marvii permission link from an app or agent.</p></div>
+    <form class="row" id="scan-paste" hidden><input name="v" class="mono" placeholder="Paste the address or link" autocomplete="off" autocapitalize="none" spellcheck="false" required><button class="secondary">Go</button></form>
     <div id="scan-out"></div>
+    <div class="two-btns scan-btns"><button type="button" class="secondary" id="scan-clip">Paste</button>${Detector ? '<label class="secondary file-btn">From photos<input type="file" accept="image/*" id="scan-file" hidden></label>' : ''}</div>
   </div></div>`;
   let stream: MediaStream | null = null;
   let timer = 0;
@@ -955,6 +1006,9 @@ function scanSheet() {
     modal.innerHTML = '';
   };
   document.getElementById('cancel')!.onclick = close;
+  const box = document.getElementById('scan-box')!;
+  const note = document.getElementById('scan-note')!;
+  const pasteForm = document.getElementById('scan-paste') as HTMLFormElement;
   const found = (raw: string) => {
     const v = raw.trim();
     const link = v.match(/#\/connect\?r=[A-Za-z0-9_-]+$/);
@@ -965,6 +1019,7 @@ function scanSheet() {
       return;
     }
     stop();
+    box.hidden = true;
     const addr = /^https?:/i.test(v) ? v : v.replace(/^[a-z]+:/i, '').split(/[?@]/)[0];
     document.getElementById('scan-out')!.innerHTML = `<div class="qr-card"><div class="small muted">Scanned</div><p class="mono addr-full">${esc(addr)}</p></div>
       <div class="two-btns"><button class="primary" id="scan-send">Send to it</button><button class="secondary" data-copy="${esc(addr)}">Copy</button></div>`;
@@ -973,15 +1028,27 @@ function scanSheet() {
       pickSheet('send');
     };
   };
-  (document.getElementById('scan-paste') as HTMLFormElement).onsubmit = (ev) => {
+  pasteForm.onsubmit = (ev) => {
     ev.preventDefault();
-    found(String(new FormData(ev.target as HTMLFormElement).get('v') ?? ''));
+    found(String(new FormData(pasteForm).get('v') ?? ''));
   };
-  const Detector = (window as any).BarcodeDetector;
-  const box = document.getElementById('scan-box')!;
+  document.getElementById('scan-clip')!.onclick = async () => {
+    const t = await navigator.clipboard?.readText?.().catch(() => '');
+    if (t?.trim()) return found(t);
+    pasteForm.hidden = false;
+    pasteForm.querySelector('input')!.focus();
+  };
+  const file = document.getElementById('scan-file') as HTMLInputElement | null;
+  if (file) file.onchange = async () => {
+    const img = file.files?.[0];
+    if (!img) return;
+    const r = await new Detector({ formats: ['qr_code'] }).detect(await createImageBitmap(img)).catch(() => []);
+    if (r[0]?.rawValue) found(r[0].rawValue);
+    else note.textContent = 'No QR code found in that photo.';
+  };
   if (!Detector || !navigator.mediaDevices?.getUserMedia) {
-    box.hidden = true;
-    document.getElementById('scan-note')!.textContent = "This browser can't scan codes. Paste the address or link instead.";
+    box.classList.add('off');
+    note.textContent = "This browser can't scan codes. Use Paste instead.";
     return;
   }
   const video = box.querySelector('video')!;
@@ -996,9 +1063,64 @@ function scanSheet() {
       if (r[0]?.rawValue) found(r[0].rawValue);
     }, 300);
   }).catch(() => {
-    box.hidden = true;
-    document.getElementById('scan-note')!.textContent = 'No camera access. Paste the address or link instead.';
+    box.classList.add('off');
+    note.textContent = 'No camera access. Use Paste, or allow the camera and try again.';
   });
+}
+
+/** Lays the open Send form out as the Send page: back button, To, the chain
+ *  and balance, a big amount with quick fractions, then Review. The form's
+ *  fields and its submit logic stay as each chain built them. */
+function sendPage(id: string) {
+  const f = document.getElementById('send') as HTMLFormElement | null;
+  if (!f) return;
+  f.classList.add('page-sheet', 'send-page');
+  const name = chainList.find(([x]) => x === id)?.[1] ?? '';
+  const cancel = f.querySelector<HTMLButtonElement>('#cancel');
+  f.querySelector('h2')!.outerHTML = `<div class="sheet-head"><button type="button" class="icon-btn" id="send-back" aria-label="Back">${CHEV_LEFT}</button><h2>Send</h2></div>`;
+  document.getElementById('send-back')!.onclick = () => cancel?.click();
+  if (cancel) cancel.hidden = true;
+  const head = f.querySelector('.sheet-head')!;
+  const balP = Array.from(f.querySelectorAll<HTMLElement>(':scope > p')).find((p) => /balance/i.test(p.textContent ?? ''));
+  const toL = f.querySelector('[name="to"]')?.closest('label');
+  const assetL = f.querySelector('select[name="asset"]')?.closest('label');
+  const amt = f.querySelector<HTMLInputElement>('input[name="amount"]');
+  const amtL = amt?.closest('label');
+  // The chain, and what's available on it.
+  const card = document.createElement('div');
+  card.className = 'send-chain';
+  const avail = balP ? esc(balP.textContent!.replace(/^Balance\s*/i, '').replace(/\.\s.*$/, '')) + ' available' : natives[id] ? `${esc(natives[id].text)} available` : '';
+  card.innerHTML = `${coinBadge(id, name || '?')}<span class="grow"><b>${esc(name)}</b><span class="small muted">${avail}</span></span>`;
+  if (assetL) card.append(assetL);
+  if (balP) balP.hidden = true;
+  head.after(...[toL, card].filter(Boolean) as Node[]);
+  if (amt && amtL) {
+    amtL.classList.add('amt-big');
+    amt.placeholder = '0';
+    const fr = document.createElement('div');
+    fr.className = 'fractions';
+    const token = !!assetL;
+    fr.innerHTML = ['25%', '50%', token ? 'Max' : '75%'].map((t) => `<button type="button" class="kind" data-frac="${t}">${t}</button>`).join('');
+    card.after(amtL, fr);
+    fr.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-frac]');
+      if (!b) return;
+      const sel = f.querySelector<HTMLSelectElement>('select[name="asset"]');
+      const raw = sel ? (sel.selectedOptions[0]?.textContent?.match(/\(([\d.]+)\)/)?.[1] ?? '') : String(natives[id]?.amount ?? '');
+      const bal = Number(raw);
+      if (!Number.isFinite(bal) || bal <= 0) return;
+      const p = b.dataset.frac === 'Max' ? 1 : parseInt(b.dataset.frac!) / 100;
+      amt.value = b.dataset.frac === 'Max' ? raw : String(Math.floor(bal * p * 1e6) / 1e6);
+    };
+  }
+  const info = document.createElement('div');
+  info.className = 'info-rows';
+  info.innerHTML = `<div><span class="muted">Network</span><b>${esc(name)}${cfg.chain_id === 'mainnet' ? '' : ' testnet'}</b></div><div><span class="muted">You approve with</span><b>Your passkey</b></div>`;
+  const actions = f.querySelector('.row.end');
+  actions?.before(info);
+  const review = actions?.querySelector<HTMLButtonElement>('.primary');
+  if (review) review.textContent = 'Review send';
+  actions?.insertAdjacentHTML('afterend', '<p class="small muted center">You confirm with your passkey. Nothing leaves your account before that.</p>');
 }
 
 /** A chain's tile on the Assets page. */
@@ -1009,17 +1131,17 @@ function chainTile(id: string, name: string) {
 
 /** A chain's own page: balance, Send and Receive, what it holds, history. */
 function chainView(id: string, name: string) {
-  const icon = ICONS[id] ? `<span class="coin" aria-hidden="true">${ICONS[id]}</span>` : `<span class="coin token-letter" aria-hidden="true">${esc(name[0])}</span>`;
   return `<section class="view" data-view="${id}" id="${id}">
-    ${navHead('#/', esc(name), cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}
+    ${navHead('#/', esc(name), `on ${esc(name)}${cfg.chain_id === 'mainnet' ? '' : ' testnet'}`)}
     <div class="price-line" data-price hidden></div>
-    <section class="card bal-card"><span class="bal-ic">${icon}</span><span class="grow"><span class="small muted">Your balance</span><b class="bal">…</b></span><span class="right small muted" data-usd></span></section>
+    <section class="card bal-card">${coinBadge(id, name)}<span class="grow"><span class="small muted">Your balance</span><b class="bal">…</b></span><span class="right small muted" data-usd></span></section>
     <div class="acts"></div>
     ${id === 'chain-998' ? HL_CARD : ''}
     <div class="sec-label">Assets</div>
     <div class="card"><div class="assets"><p class="muted small">Loading…</p></div></div>
     <div class="sec-label">Recent activity</div>
-    <div class="card"><ul class="list history" data-history="${id}"><li class="muted small">Open to load.</li></ul></div>
+    <div class="card act-card"><ul class="list history" data-history="${id}"><li class="muted small">Open to load.</li></ul></div>
+    <a class="see-all" href="#/activity">See all activity</a>
   </section>`;
 }
 
@@ -1152,7 +1274,7 @@ async function loadHistory(id: string) {
     const items = await history(chain, addr, wallet);
     ul.dataset.loaded = '1';
     ul.innerHTML = (items.length
-      ? items.map((t) => `<li class="hist"><div class="row between"><span>${esc(t.label)}${t.ok === false ? ' <span class="pill bad">failed</span>' : ''}</span><a class="small mono" target="_blank" rel="noopener" href="${esc(t.link)}">${esc(t.hash.slice(0, 8))}…</a></div>${t.time ? `<div class="small muted">${esc(new Date(t.time).toLocaleString())}</div>` : ''}</li>`).join('')
+      ? items.slice(0, 5).map((t) => `<li><a class="act-row" target="_blank" rel="noopener" href="${esc(t.link)}"><span class="grow"><b>${esc(humanLabel(t.label))}</b><span class="small muted">${t.time ? esc(whenText(t.time)) : ''}${t.ok === false ? ' · failed' : ''}</span></span><span class="ext" aria-hidden="true">${CHEV_RIGHT}</span></a></li>`).join('')
       : '<li class="muted small">Nothing yet.</li>') + more;
   } catch {
     ul.innerHTML = `<li class="muted small">History is unavailable right now.</li>${more}`;
@@ -1839,10 +1961,13 @@ function swapCard() {
       if (!r.ok) throw new Error(/liquidity/i.test(j.error ?? '') ? 'No solver is quoting this pair right now. Try another.' : j.error ?? 'No quote');
       const q = j.quote;
       const usd = (v: string) => (v ? ` ($${Number(v).toFixed(2)})` : '');
-      out.innerHTML = `<div class="row between"><span>You'd get</span><b>${esc(q.amountOutFormatted)} ${esc(to.symbol)}${esc(usd(q.amountOutUsd))}</b></div>
-        <div class="row between muted"><span>At least</span><span>${esc(fmtUnits(BigInt(q.minAmountOut), to.decimals, Math.min(8, to.decimals)))} ${esc(to.symbol)} (1% slippage)</span></div>
-        <div class="row between muted"><span>For</span><span>${esc(q.amountInFormatted)} ${esc(from.symbol)}${esc(usd(q.amountInUsd))}</span></div>
-        <div class="row between muted"><span>Time</span><span>about ${esc(q.timeEstimate)} s</span></div>`;
+      const recv = document.getElementById('swap-recv');
+      if (recv) recv.textContent = q.amountOutFormatted;
+      const rate = Number(q.amountOutFormatted) / Number(q.amountInFormatted);
+      out.innerHTML = `${Number.isFinite(rate) ? `<div class="row between"><span class="muted">Rate</span><span>1 ${esc(from.symbol)} = ${esc(rate.toPrecision(4))} ${esc(to.symbol)}</span></div>` : ''}
+        <div class="row between"><span class="muted">You'd get</span><span>${esc(q.amountOutFormatted)} ${esc(to.symbol)}${esc(usd(q.amountOutUsd))}</span></div>
+        <div class="row between"><span class="muted">Minimum received</span><span>${esc(fmtUnits(BigInt(q.minAmountOut), to.decimals, Math.min(8, to.decimals)))} ${esc(to.symbol)}</span></div>
+        <div class="row between"><span class="muted">Time</span><span>about ${esc(q.timeEstimate)} s</span></div>`;
     } catch (e) {
       out.innerHTML = `<span class="error">${esc((e as Error).message ?? e)}</span>`;
     }
@@ -1960,7 +2085,7 @@ async function dashboard() {
     <div id="status" class="status notice"></div>
     <section class="view" data-view="home">
       <div class="home-top">
-        <div class="acct-pill"><span class="avatar" aria-hidden="true">M</span><span class="acct-text"><span class="acct-name" id="acct-name">${esc(short(wallet))}</span><span class="small muted">Passkey account</span></span></div>
+        <div class="acct-pill"><span class="avatar" aria-hidden="true">M</span><span class="acct-text"><span class="acct-name" id="acct-name">${esc(short(wallet))}</span><span class="small muted">Passkey account</span></span><button type="button" class="copy-ic" id="acct-copy" aria-label="Copy your address">${COPY_ICON}</button></div>
         <div class="top-btns"><button type="button" class="icon-btn" id="scan-btn" aria-label="Scan a QR code">${SCAN_ICON}</button><a class="icon-btn" href="#/activity" aria-label="Activity">${CLOCK_ICON}</a></div>
       </div>
       <section class="hero-bal">
@@ -1990,7 +2115,8 @@ async function dashboard() {
     </section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
     <section class="view" data-view="swap">
-      <div class="page-head"><h1>Swap</h1><a class="small" href="#/topup">Top up a chain ›</a></div>
+      <div class="page-head"><h1>Swap</h1></div>
+      <div class="row between sub-row"><span class="muted">Tokens you hold in NEAR Intents</span><a href="#/topup">Top up a chain</a></div>
       <section id="swap-card">
         <form id="swap" class="swap-form">
           <div class="swap-side">
@@ -2000,7 +2126,7 @@ async function dashboard() {
           <button type="button" class="flip" data-flip="swap" aria-label="Switch">↓</button>
           <div class="swap-side">
             <div class="side-label">You receive</div>
-            <div class="side-row"><select name="to" aria-label="You receive"></select></div>
+            <div class="side-row"><span class="side-out" id="swap-recv">0</span><select name="to" aria-label="You receive"></select></div>
           </div>
           <div id="swap-out" class="small quote-out"></div>
           <button class="primary wide">Get quote</button>
@@ -2073,6 +2199,12 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
   searchInit();
   proteanInit();
   document.getElementById('scan-btn')!.onclick = scanSheet;
+  document.getElementById('acct-copy')!.onclick = (ev) => {
+    const b = ev.currentTarget as HTMLElement;
+    navigator.clipboard?.writeText(deposits['chain-near']?.name ?? wallet).catch(() => {});
+    b.classList.add('copied');
+    setTimeout(() => b.classList.remove('copied'), 1200);
+  };
   document.getElementById('add')!.onclick = grantForm;
   (document.getElementById('connect-paste') as HTMLFormElement).onsubmit = (ev) => {
     ev.preventDefault();
@@ -2119,6 +2251,8 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
     if (sb) {
       const k = sb.dataset.send!;
       k === 'near' ? nearSendForm() : k === 'solana' ? solSendForm() : k === 'bitcoin' || k === 'litecoin' ? btcSendForm(k) : k === 'tron' ? tronSendForm() : k === 'xrp' ? xrpSendForm() : k === 'ton' ? tonSendForm() : k === 'stellar' ? stellarSendForm() : k === 'cardano' ? adaSendForm() : k in LEGACY_SEND ? legacySendForm(k) : sendForm(Number(k));
+      const id = Object.keys(sendKeys).find((x) => String(sendKeys[x]) === k) ?? '';
+      sendPage(id);
       const to = document.querySelector<HTMLInputElement>('#send [name="to"]');
       if (to && sendTo) to.value = sendTo;
       sendTo = '';
@@ -2736,6 +2870,7 @@ function searchViewTop(): string {
       <p class="muted small">Use a protocol yourself from this site, the extension or the app, or give an agent limited access to it.</p>
       <label class="search-box">${TAB_ICONS.search}<span class="sr">Search protocols</span><input id="proto-q" type="search" placeholder="Search protocols or chains" autocomplete="off"></label>
       <div class="kinds" id="proto-kinds">${KINDS.map((k, i) => `<button type="button" class="kind" data-kind="${k}" aria-pressed="${i === 0}">${k}</button>`).join('')}</div>
+      <div class="sec-label" id="proto-label">Popular</div>
       <section class="card"><ul class="list protos" id="proto-list"></ul></section>`;
 }
 
@@ -2747,8 +2882,10 @@ function searchInit() {
   const draw = () => {
     const words = q.value.trim().toLowerCase();
     const rows = PROTOCOLS.filter((p) => (kind === 'All' || PROTOCOL_KIND[p.id] === kind) && (!words || `${p.name} ${p.chain} ${PROTOCOL_KIND[p.id]}`.toLowerCase().includes(words)));
+    const lab = document.getElementById('proto-label');
+    if (lab) lab.textContent = words || kind !== 'All' ? `${rows.length} found` : 'Popular';
     list.innerHTML = rows.length
-      ? rows.map((p) => `<li><a class="proto-row" href="#/p-${p.id}"><span class="proto-badge" style="--h:${(p.id.charCodeAt(0) * 47) % 360}">${esc(p.name[0])}</span><span class="grow"><b>${esc(p.name)}</b><span class="small muted">${esc(PROTOCOL_KIND[p.id] ?? '')} · ${esc(p.chain)}</span></span><span class="open">Open ›</span></a></li>`).join('')
+      ? rows.map((p) => `<li><a class="proto-row" href="#/p-${p.id}"><span class="proto-badge" style="--h:${(p.id.charCodeAt(0) * 47) % 360}">${esc(p.name[0])}</span><span class="grow"><b>${esc(p.name)}</b><span class="small muted">${esc(PROTOCOL_KIND[p.id] ?? '')} · ${esc(p.chain)}</span></span><span class="open">Open</span></a></li>`).join('')
       : '<li class="muted">No protocol matches.</li>';
   };
   q.oninput = draw;
