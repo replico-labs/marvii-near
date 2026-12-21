@@ -457,16 +457,6 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--mv-iris);
 .deposit .addr-full, .qr-card .addr-full { font-size: 16px; line-height: 1.6; margin: 0; max-width: 300px; word-break: break-all; }
 .deposit .center { margin: 12px 0 0; }
 
-/* Send: the fields as cards, the amount large */
-#send h2 { font-size: 22px; }
-#send label { gap: 6px; margin: 10px 0; padding: 12px 14px; border-radius: 18px; background: var(--mv-paper); border: 1px solid var(--mv-line); font-size: 13px; color: var(--mv-ink2); }
-#send label input, #send label select { border: 0; background: none; padding: 0; font-size: 17px; color: var(--mv-ink); }
-#send label input:focus, #send label select:focus { outline: none; }
-#send label:focus-within { border-color: var(--mv-iris); }
-#send input[name="amount"] { font-size: 36px; font-weight: 700; }
-#send .row.end { display: grid; grid-template-columns: 1fr 2fr; }
-#send .row.end button { height: 52px; font-weight: 700; }
-
 /* Activity */
 .act-list { display: grid; gap: 10px; }
 .act-card { padding: 4px 16px; border-radius: 22px; }
@@ -621,55 +611,11 @@ details.more { overflow-wrap: anywhere; }
 .w-ink { background: #F2F0EA; }
 .page-sheet .notice-card { margin-top: 4px; }
 
-/* Send */
-#send label { background: var(--mv-surface); }
-.send-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; border-radius: 18px; background: var(--mv-surface); border: 1px solid var(--mv-line); }
-.send-chain .grow { display: grid; flex: 1; min-width: 0; }
-.send-chain b { font-size: 17px; }
-.send-chain .coin-badge { width: 40px; height: 40px; }
-#send .send-chain label { flex-basis: 100%; margin: 4px 0 0; padding: 10px 0 0; border: 0; border-top: 1px solid var(--mv-line); border-radius: 0; background: none; }
-#send label.amt-big { margin: 26px 0 6px; padding: 0; border: 0; background: none; font-size: 0; text-align: center; }
-#send label.amt-big input { font-size: 52px; font-weight: 700; text-align: center; letter-spacing: -0.03em; }
-.fractions { display: flex; justify-content: center; gap: 8px; margin-bottom: 22px; }
-.fractions .kind { min-width: 58px; background: var(--mv-surface); }
-.info-rows { padding: 2px 16px; border-radius: 18px; background: var(--mv-surface); border: 1px solid var(--mv-line); }
-.info-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--mv-line); }
-.info-rows > div:first-child { border-top: 0; }
-.send-page .row.end { grid-template-columns: 1fr !important; margin-top: 18px; }
-.send-page .row.end .primary { height: 56px; font-size: 17px; }
-
-/* Scan */
-.scan-sheet.page-sheet { display: flex; flex-direction: column; }
-.scan-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 18px; }
-.scan-head h2 { margin: 0; text-align: center; font-size: 18px; }
-.scan-head .icon-btn { width: 44px; height: 44px; }
-.scan-box { width: min(300px, 82vw); aspect-ratio: 1; margin: 12px auto 18px; border-radius: 24px; background: #000; position: relative; overflow: hidden; }
-.scan-box.off { background: transparent; }
-.scan-box.off video { display: none; }
-.corner { position: absolute; width: 56px; height: 56px; border: 4px solid var(--mv-iris); }
-.corner.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 22px; }
-.corner.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 22px; }
-.corner.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 22px; }
-.corner.br { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 22px; }
-.scan-line { position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: var(--mv-iris); box-shadow: 0 0 12px var(--mv-iris); }
-.scan-frame { display: none; }
-.scan-text { text-align: center; display: grid; gap: 4px; }
-.scan-text b { font-size: 18px; }
-.scan-text p { margin: 0 auto; max-width: 300px; }
-.scan-btns { margin-top: auto; padding-top: 18px; }
-.file-btn { display: grid; place-items: center; height: 50px; margin: 0; border-radius: 999px; border: 1px solid var(--mv-line); font-weight: 600; font-size: 16px; color: var(--mv-ink); cursor: pointer; }
-#scan-paste { margin-top: 12px; }
-
 /* Swap */
 .sub-row { margin-top: -6px; }
 .sub-row a { font-weight: 600; text-decoration: none; }
 .side-out { flex: 1; min-width: 0; font-size: 34px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .swap-side:last-of-type .side-row select { width: auto; max-width: 62%; }
-@media (max-width: 640px) {
-  .send-page.page-sheet { display: flex; flex-direction: column; }
-  .send-page .info-rows { margin-top: 0; }
-  .send-page .row.end { margin-top: auto; padding-top: 18px; }
-}
 .view[data-view="search"] > p { font-size: 15px; margin: -6px 0 0; }
 #proto-list { gap: 0; margin: 0; }
 #proto-list li { padding: 0; }
@@ -732,3 +678,64 @@ details.more { overflow-wrap: anywhere; }
 .chain-card-top .grow { display: grid; flex: 1; min-width: 0; }
 .chain-card-top .coin-badge { width: 36px; height: 36px; }
 .chain-card-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--mv-line); }
+
+/* ---- Screens made from the mockup boards (screens.ts) ----
+   A screen is its board's markup with inline styles. These rules give it the
+   board's surroundings: the 390-wide frame, its padding, and the browser's
+   own defaults instead of this page's element styles. */
+.view.screen { display: none; }
+.view.screen.on { display: block; }
+.screen { position: relative; min-height: 100dvh; padding: 24px 16px 0; font: 16px/normal 'Geist Variable', var(--mv-font-ui); background: var(--mv-paper); color: var(--mv-ink); overflow: hidden; }
+.screen * { box-sizing: content-box; }
+.screen :is(h1, h2, h3, p, button, label, input, select, textarea, pre, ul, li) { all: revert; }
+.screen a { color: var(--mv-iris); text-decoration: none; }
+.screen a:hover { color: var(--mv-iris); }
+@media (max-width: 899px) {
+  .shell:has(.screen.on) { max-width: 390px; padding: 0; }
+  .shell:has(.screen.on) > .brand { display: none; }
+}
+.shell:has(.screen.on) main { display: block; }
+@media (min-width: 900px) { .screen { min-height: 844px; max-width: 390px; border-radius: 28px; border: 1px solid var(--mv-line); } }
+:root { --mv-sky: #2F6FD6; --mv-coral: #D9544A; }
+@media (prefers-color-scheme: dark) { :root { --mv-sky: #7FB2FF; --mv-coral: #FF9A8F; } }
+body.no-tabs .tabbar { display: none; }
+@media (max-width: 899px) {
+  .tabbar { left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); transform: none; width: auto; max-width: 358px; margin: 0 auto; }
+  .tabbar { line-height: normal; }
+  .tabs { height: 68px; box-shadow: none; }
+  .tab { gap: 3px; }
+  .tab[aria-current="page"] { background: var(--mv-line); color: var(--mv-ink); }
+  .tab-search { width: 66px; height: 66px; box-shadow: none; }
+  .tab-search[aria-current="page"] { width: 64px; height: 64px; margin: 1px; border: 0; }
+}
+/* Cards the Assets screen shows only when needed (requests waiting, an update). */
+#home-cards { display: grid; gap: 12px; margin-top: 16px; }
+#home-cards:not(:has(> :not([hidden]))) { display: none; }
+#home-cards * { box-sizing: border-box; }
+#home-cards h2 { font-size: 18px; margin: 0 0 8px; }
+#home-cards p { margin: 8px 0; }
+body:not(.no-tabs) .screen { padding-bottom: 112px; }
+.dev-note { margin: 16px 4px 0; color: var(--mv-ink2); font-size: 13px; } .dev-note summary { cursor: pointer; }
+.screen [data-off] { opacity: 0.45; pointer-events: none; }
+.chain-extras { margin-top: 24px; }
+.chain-extras * { box-sizing: border-box; }
+.perm-extras { margin-top: 16px; }
+.perm-extras * { box-sizing: border-box; }
+.screen .status:empty { display: none; }
+/* A screen opened over the page (Send, Scan, the receipt): the whole page, no dimming. */
+.backdrop.full { display: block; place-items: normal; padding: 0; background: var(--mv-paper); z-index: 45; }
+@media (min-width: 900px) { .backdrop.full > .screen { margin: 24px auto; } }
+/* The passkey sheet: the Passkey board's dialog over the real page. */
+.sheet-screen { position: fixed; inset: 0; max-width: 390px; margin: 0 auto; font: 16px/normal 'Geist Variable', var(--mv-font-ui); color: var(--mv-ink); pointer-events: none; }
+.sheet-screen * { box-sizing: content-box; }
+.sheet-screen :is(h1, h2, h3, p, button, label, input, select, textarea, pre) { all: revert; }
+.sheet-screen a { color: var(--mv-iris); text-decoration: none; }
+.sheet-screen > section { pointer-events: auto; max-height: calc(100dvh - 72px); overflow: auto; }
+.sheet-screen .signing-list { margin: 4px 0 0; padding: 0; list-style: none; font-size: 15px; font-weight: 600; }
+.sheet-screen .signing-list li + li { margin-top: 8px; }
+.sheet-screen .signing-list :is(.small, .muted) { font-size: 13px; font-weight: 400; color: var(--mv-ink2); }
+.sheet-screen .signing-list pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; font-weight: 400; background: var(--mv-surface); padding: 8px; border-radius: 8px; }
+.sheet-screen [data-off] { opacity: 0.45; pointer-events: none; }
+.sheet-screen .status:empty { display: none; }
+.screen [data-gone] { display: none !important; }
+@media (min-width: 900px) { .sheet-screen > section { bottom: auto !important; top: 50%; transform: translateY(-50%); } }

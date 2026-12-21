@@ -8,6 +8,7 @@ import init, * as core from './core/core.js';
 import { createPasskey, onPasskeyDomain, RP_ID, signChallenge, type Passkey } from './passkey';
 import { RELAYER, account, formatNear, relayer, setRpc, view, type Config } from './near';
 import { hasHistory, history, type HistoryItem } from './history';
+import { DEMO, SCREENS, VIEWS } from './screens';
 
 // EVM test chains shown on the dashboard. One address on all of them: the
 // MPC signer's derived_public_key for the wallet and path `evm`.
@@ -267,11 +268,6 @@ const VENUES = [
 ];
 const fnName = (sel: string) => FN_NAMES[sel.toLowerCase()] ?? `function ${sel}`;
 const chainName = (id: number) => EVM_CHAINS.find((c) => c.id === id)?.name ?? ({ 560048: 'Hoodi' } as Record<number, string>)[id] ?? `chain ${id}`;
-/** A long list folded after the first few. */
-function fold(items: string[], first = 6): string {
-  if (items.length <= first) return items.join('; ');
-  return `${items.slice(0, first).join('; ')} <details class="inline"><summary>and ${items.length - first} more</summary>${items.slice(first).join('; ')}</details>`;
-}
 function amount(chain: number, token: string, raw: string) {
   const t = TOKENS[`${chain}:${token}`];
   if (!t) return `${esc(raw)} units of token ${esc(token)}`;
@@ -382,15 +378,13 @@ async function fillNear() {
   const bal = `${a ? formatNear(a.amount) : '0.0000'} NEAR`;
   const d = document.getElementById('chain-near');
   if (!d) return;
-  d.querySelector('.bal')!.textContent = bal;
   const rows = name
     ? `<div class="row between small"><span class="muted">Your NEAR address</span><span>${copyableName(name)}</span></div>
        <div class="row between small"><span class="muted">Account</span><span>${copyable(wallet)}</span></div>`
     : `<div class="row between small"><span class="muted">Address</span><span>${copyable(wallet)}</span></div>`;
   const choose = !name && cfg.names ? `<div class="row end"><button class="secondary small-btn" data-name="1">Choose a name</button></div>` : '';
   deposits['chain-near'] = { address: wallet, name: name ?? undefined, explorer: `https://testnet.nearblocks.io/address/${wallet}` };
-  const an = document.getElementById('acct-name');
-  if (an) an.innerHTML = name ? copyableName(name) : copyable(wallet);
+  if (receiveId === 'chain-near') drawReceive();
   noteHolding('chain-near', bal);
   const tb = document.querySelector('#tile-chain-near .bal');
   if (tb) tb.textContent = bal;
@@ -488,7 +482,38 @@ async function backToWallet() {
   await within(dashboard(), 30000).catch(() => {});
 }
 
+/** Screens whose features aren't live yet (Protean, swap settings, a new
+ *  permission…) show the mockup's own data until each is built. Screens
+ *  with live data, and ones where mockup data could mislead (an address,
+ *  a send), are drawn from the wallet instead. */
+const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
+function mockupScreens() {
+  const have = new Set(Array.from(document.querySelectorAll<HTMLElement>('.view')).map((v) => v.dataset.view));
+  const html = Object.entries(VIEWS)
+    .filter(([, v]) => !have.has(v) && !LIVE_ONLY.includes(v))
+    .map(([b, v]) => `<section class="view screen" data-view="${v}">${SCREENS[b](DEMO[b]())}</section>`)
+    .join('');
+  document.getElementById('modal')!.insertAdjacentHTML('beforebegin', html);
+}
+
+/** ?demo: every screen with the mockup's own data, nothing live. */
+const DEMO_MODE = new URLSearchParams(location.search).has('demo');
+
+/** The views that sit under the bottom bar. */
+const TAB_VIEWS = ['home', 'swap', 'agents', 'protean', 'search'];
+function markView(v: string) {
+  document.body.dataset.view = v;
+  document.body.classList.toggle('no-tabs', !TAB_VIEWS.includes(v));
+}
+
+function demoApp() {
+  document.body.classList.add('demo');
+  render(Object.entries(VIEWS).map(([b, v]) => `<section class="view screen" data-view="${v}">${SCREENS[b](DEMO[b]())}</section>`).join('') + '<div id="modal"></div>' + tabBar());
+  route();
+}
+
 async function main() {
+  if (DEMO_MODE) return demoApp();
   await init();
   cfg = await relayer<Config>('/config');
   setRpc(cfg.rpc);
@@ -592,48 +617,37 @@ function lock() {
   btn.focus();
 }
 
-const FACE_ICON = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8"/><path d="M23 24v5M41 24v5M32 26v10h-3M24 44c5 4 11 4 16 0"/></svg>';
-const TICK_BIG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 /** First time here: welcome, then create the passkey (and a name), then ready. */
 function start() {
   const onDomain = onPasskeyDomain();
-  render(`
-    <section class="setup" id="setup-1">
-      <div class="setup-mid">
-        <div class="setup-logo" aria-hidden="true">${MARK}</div>
-        <h1>Marvii</h1>
-        <p>One wallet for every chain, owned by your passkey. No seed phrase to lose.</p>
-      </div>
-      <div class="setup-bottom">
-        ${onDomain ? '' : `<p class="notice">Marvii passkeys belong to <a href="https://${esc(RP_ID)}">${esc(RP_ID)}</a>. Create and use your wallet there.</p>`}
-        <button class="primary wide" id="to-create"${onDomain ? '' : ' disabled'}>Create a wallet</button>
-        <p class="small muted center">Already have one? Open Marvii in the browser where you made it.${cfg.chain_id === 'mainnet' ? '' : ' Testnet. Unaudited.'}</p>
-      </div>
-    </section>
-    <section class="setup" id="setup-2" hidden>
-      <div class="nav-head"><button type="button" class="icon-btn" id="setup-back" aria-label="Back">${CHEV_LEFT}</button><h1>Create your passkey</h1></div>
-      <div class="setup-face">${FACE_ICON}</div>
-      <p class="setup-lead">Your passkey is your wallet's owner. It lives on this device and syncs with your password manager.</p>
-      <div class="card checks">
-        <div><span class="tick">${TICK_BIG}</span>Nobody else holds it, Marvii included</div>
-        <div><span class="tick">${TICK_BIG}</span>Face or fingerprint approves each action</div>
-        <div><span class="tick">${TICK_BIG}</span>Apps and agents only get limited keys</div>
-      </div>
-      ${cfg.names ? `<label class="card name-field"><span class="small muted">Wallet name <span class="optional">· optional</span></span>
-        <span class="name-row"><input id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice"><span class="muted">.${esc(cfg.names)}</span><span class="small name-ok" id="name-note"></span></span></label>` : ''}
-      <div class="setup-bottom">
-        <div id="status" class="status"></div>
-        <button class="primary wide" id="create">Create passkey</button>
-        <p class="small muted center">iPhone needs iCloud Keychain. Android needs a screen lock and a Google account.</p>
-      </div>
-    </section>`);
+  const amber = (title: string, body: string, link = '') => `<section style="margin-top: 26px; padding: 14px 16px; border-radius: 20px; background: rgba(240,190,85,0.10); border: 1px solid rgba(240,190,85,0.45)"><div style="font-size: 15px; font-weight: 600; color: var(--mv-brass)">${title}</div><div style="font-size: 13px; margin-top: 4px">${body}</div>${link}</section>`;
+  render(`<section class="screen on" id="setup-1">${SCREENS.Setup1({
+    noticeHtml: onDomain ? '' : `<p style="margin: 0 0 12px; text-align: center; font-size: 14px; color: var(--mv-ink2)">Marvii passkeys belong to <a href="https://${esc(RP_ID)}">${esc(RP_ID)}</a>. Create and use your wallet there.</p>`,
+    createAttrHtml: onDomain ? '' : ' data-off aria-disabled="true"',
+  })}</section>
+    <section class="screen on" id="setup-2" hidden>${SCREENS.Setup2({
+    ...DEMO.Setup2(),
+    nameHtml: cfg.names ? `<label style="display: block; margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px">
+<span style="font-size: 13px; color: var(--mv-ink2)">Wallet name · optional</span>
+<div style="display: flex; align-items: baseline; margin-top: 4px"><input id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="alice" style="width: 52px; background: none; border: 0; color: var(--mv-ink); font: 600 18px 'Geist Variable', sans-serif; outline: none; padding: 0"><span style="font-size: 18px; color: var(--mv-ink2)">.${esc(cfg.names)}</span><span id="name-note" style="margin-left: auto; font-size: 13px; color: var(--mv-ink2)"></span></div>
+</label>` : '',
+  })}</section>`);
   const show = (n: number) => {
     document.getElementById('setup-1')!.hidden = n !== 1;
     document.getElementById('setup-2')!.hidden = n !== 2;
   };
-  document.getElementById('to-create')!.onclick = () => show(2);
-  document.getElementById('setup-back')!.onclick = () => show(1);
+  const tap = (id: string, fn: () => void) => {
+    document.getElementById(id)!.onclick = (e) => {
+      e.preventDefault();
+      fn();
+    };
+  };
+  tap('to-create', () => show(2));
+  tap('setup-back', () => show(1));
+  tap('have-one', () => {
+    document.getElementById('have-one')!.textContent = 'Open Marvii in the browser where you made it';
+  });
   const nameInput = document.getElementById('name') as HTMLInputElement | null;
   const note = document.getElementById('name-note');
   if (nameInput && note) {
@@ -649,11 +663,12 @@ function start() {
     // "is available" reads as one green word next to the name.
     new MutationObserver(() => {
       const t = note.textContent ?? '';
-      note.classList.toggle('ok', / is available$/.test(t));
+      note.style.color = / is available$/.test(t) ? 'var(--mv-success)' : 'var(--mv-ink2)';
       if (/ is available$/.test(t)) note.textContent = 'Available';
     }).observe(note, { childList: true, characterData: true, subtree: true });
   }
-  document.getElementById('create')!.onclick = async () => {
+  document.getElementById('create')!.onclick = async (e) => {
+    e.preventDefault();
     try {
       const chosen = nameInput?.value.trim() ?? '';
       if (chosen) {
@@ -683,17 +698,13 @@ function start() {
       const warn = fundError && fundError !== 'already funded'
         ? `The free testnet NEAR wasn't sent (${esc(fundError)}). To give apps and agents permission, deposit about 0.1 NEAR first.`
         : chosen && !named ? `The name ${esc(chosen)} couldn't be registered. You can choose one from your NEAR page.` : '';
-      render(`
-        <section class="setup" id="setup-3">
-          <div class="setup-mid">
-            <div class="done-tick big">${TICK_BIG}</div>
-            <h1>${esc(named ?? 'Your wallet')} is ready</h1>
-            <p>Your passkey owns it, and your address on every chain is ready when you need it. No seed phrase to keep.</p>
-            ${warn ? `<div class="card notice-card"><b>One thing</b><span class="small">${warn}</span></div>` : ''}
-          </div>
-          <div class="setup-bottom"><button class="primary wide" id="open-wallet">Open my wallet</button></div>
-        </section>`);
-      document.getElementById('open-wallet')!.onclick = async () => {
+      render(`<section class="screen on" id="setup-3">${SCREENS.Setup3({
+        name: named ?? 'Your wallet',
+        lead: 'Your passkey owns it, and your address on every chain is ready when you need it. No seed phrase to keep.',
+        cardHtml: (warn ? amber('One thing', warn) : '') + amber('Add a second passkey', 'If you lose this phone, a second passkey on another device gets you back in.', '<a href="#" data-off aria-disabled="true" style="display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600">Add one now ›</a>'),
+      })}</section>`);
+      document.getElementById('open-wallet')!.onclick = async (e) => {
+        e.preventDefault();
         busy('Opening your wallet…');
         await backToWallet();
         busy(null);
@@ -775,71 +786,73 @@ type Session = {
 
 /** What the Deposit sheet shows for each row. */
 const deposits: Record<string, { address: string; name?: string; explorer?: string }> = {};
-const ARROW_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const ARROW_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** Send and Receive, at the top of a chain's page. */
 function setActions(id: string, sendChain?: number | string) {
   sendKeys[id] = sendChain;
-  const el = document.querySelector(`#${id} .acts`);
-  if (!el) return;
-  const send = sendChain !== undefined
-    ? `<button class="act" data-send="${sendChain}"><span class="act-ic">${ARROW_UP}</span>Send</button>`
-    : `<button class="act" disabled title="Not yet on this chain"><span class="act-ic">${ARROW_UP}</span>Send</button>`;
-  el.innerHTML = `<button class="act" data-deposit="${id}"><span class="act-ic">${ARROW_DOWN}</span>Receive</button>${send}<a class="act" href="#/swap"><span class="act-ic">${Q_ICONS.swap}</span>Swap</a>`;
+  drawChain(id);
 }
 
 /** Deposit: the address to send to, as text and a QR code. */
+/** Which chain Receive shows. */
+let receiveId = 'chain-near';
 function depositSheet(id: string) {
+  receiveId = id;
+  if (location.hash.startsWith('#/receive')) drawReceive();
+  else location.hash = '#/receive';
+}
+
+/** Receive (the Receive board): one chip per address, its QR code and the address. */
+function drawReceive() {
+  const box = document.getElementById('receive-screen');
+  if (!box) return;
+  const id = receiveId;
   const d = deposits[id];
-  if (!d?.address) return;
-  const chain = document.querySelector(`#${id} h1`)?.textContent ?? '';
-  const shown = d.name ?? d.address;
-  const qr = qrcode(0, 'M');
-  qr.addData(shown);
-  qr.make();
   const evm = EVM_CHAINS.some((c) => `chain-${c.id}` === id);
-  const note = id === 'chain-near'
-    ? d.name ? 'Send NEAR or tokens to this name from any wallet or exchange. It forwards everything to your account.' : 'Some NEAR wallets don\'t accept this address yet. Choose a name in the NEAR row for one that works everywhere.'
-    : evm ? `The same address works on every EVM chain Marvii supports. Only send EVM tokens here${cfg.chain_id === 'mainnet' ? '' : ', on test networks'}.` : `Send only ${esc(chain)}${cfg.chain_id === 'mainnet' ? '' : ' test network'} coins to this address.`;
-  const grouped = /^0x[0-9a-f]{40}$/i.test(shown) ? shown.replace(/(.{4})/g, '$1 ').trim() : shown;
-  // One chip per address: NEAR, one for every EVM chain (same address), then each other chain.
+  const chain = chainList.find(([x]) => x === id)?.[1] ?? '';
   const firstEvm = chainList.find(([x]) => EVM_CHAINS.some((c) => `chain-${c.id}` === x))?.[0];
   const chips = chainList
     .filter(([x]) => !EVM_CHAINS.some((c) => `chain-${c.id}` === x) || x === firstEvm)
-    .map(([x, n]) => {
-      const label = x === firstEvm ? 'EVM' : n;
-      const on = x === id || (evm && x === firstEvm);
-      return `<button type="button" class="kind" ${deposits[x]?.address ? `data-deposit="${x}"` : 'disabled'} aria-pressed="${on}">${esc(label)}</button>`;
-    })
-    .join('');
+    .map(([x, n]) => ({ label: x === firstEvm ? 'EVM' : n, attrHtml: deposits[x]?.address ? `role="button" tabindex="0" data-deposit="${x}"` : 'data-off', ...chipStyle(x === id || (evm && x === firstEvm)) }));
+  const shown = d?.name ?? d?.address ?? '';
+  let qrBox = '0 0 29 29';
+  let qrPath = '';
+  if (shown) {
+    const qr = qrcode(0, 'M');
+    qr.addData(shown);
+    qr.make();
+    const n = qr.getModuleCount();
+    qrBox = `0 0 ${n} ${n}`;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) qrPath += `M${c},${r}h1v1h-1z`;
+  }
   const where = evm ? 'EVM' : chain;
-  document.getElementById('modal')!.innerHTML = `
-    <div class="backdrop"><div class="card sheet deposit page-sheet">
-      <div class="sheet-head"><button type="button" class="icon-btn" id="cancel" aria-label="Back">${CHEV_LEFT}</button><h2>Receive</h2></div>
-      <div class="chip-scroll">${chips}</div>
-      <div class="qr-card">
-        <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div>
-        <div class="small muted">Your ${esc(where)} ${d.name ? 'name' : 'address'}</div>
-        <p class="mono addr-full">${esc(grouped)}</p>
-        ${d.name ? `<p class="small muted break">Account ${esc(d.address)}</p>` : ''}
-      </div>
-      <div class="two-btns"><button class="primary" data-copy="${esc(shown)}">Copy address</button>${'share' in navigator ? '<button type="button" class="secondary" id="share">Share</button>' : ''}</div>
-      <p class="small muted center">${note}</p>
-    </div></div>`;
-  document.getElementById('cancel')!.onclick = () => (document.getElementById('modal')!.innerHTML = '');
+  const grouped = /^0x[0-9a-f]{40}$/i.test(shown) ? shown.replace(/(.{4})/g, '$1 ').trim().replace(/^((?:\S+ ){4}\S+) /, '$1<br>') : esc(shown);
+  const test = cfg.chain_id === 'mainnet' ? '' : ' test network';
+  box.innerHTML = SCREENS.Receive({
+    chains: chips, qrBox, qr: qrPath, label: shown ? `Your ${where} ${d?.name ? 'name' : 'address'}` : 'Loading your address…',
+    addrHtml: grouped + (d?.name ? `<div style="font-size: 12px; color: var(--mv-ink2); margin-top: 6px">Account ${esc(d.address)}</div>` : ''),
+    copy: shown, shareAttrHtml: 'share' in navigator ? '' : 'hidden',
+    note: id === 'chain-near'
+      ? d?.name ? 'Send NEAR or tokens to this name from any wallet or exchange. It forwards everything to your account.' : "Some NEAR wallets don't accept this address yet. Choose a name for one that works everywhere."
+      : evm ? `The same address works on every EVM chain Marvii supports. Only send EVM tokens here${test ? ', on test networks' : ''}.` : `Send only ${chain}${test} coins to this address.`,
+  });
   const sh = document.getElementById('share');
-  if (sh) sh.onclick = () => navigator.share({ text: shown }).catch(() => {});
-  document.querySelector('.chip-scroll [aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (sh) sh.onclick = (e) => {
+    e.preventDefault();
+    navigator.share({ text: shown }).catch(() => {});
+  };
+}
+
+/** Add funds (the AddFunds board): the ways in, with the ones not built yet greyed. */
+function drawAddFunds() {
+  const box = document.getElementById('add-screen');
+  if (!box) return;
+  const off = 'data-off title="Not available yet"';
+  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/add', '#/receive', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
+  box.innerHTML = SCREENS.AddFunds({ ways });
 }
 
 // ---- Assets home: the account, a headline, quick actions, and every chain as a row ----
 
-const Q_ICONS = {
-  add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  receive: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>',
-  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></svg>',
-  swap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>',
-};
 let chainList: [string, string][] = [];
 /** What each chain's row shows: the native amount and symbol, once loaded. */
 const natives: Record<string, { amount: number; sym: string; text: string }> = {};
@@ -863,6 +876,10 @@ function noteHolding(id: string, native: string) {
   const [amt, ...sym] = native.trim().split(' ');
   natives[id] = { amount: Number(amt), sym: sym.join(' '), text: native };
   renderAssets();
+  drawAddFunds();
+  drawPerms();
+  renderProtocols([]);
+  drawChain(id);
   if (document.querySelector('.view.on')?.getAttribute('data-view') === 'bychain') drawByChain();
 }
 
@@ -878,36 +895,57 @@ const COIN_NAMES: Record<string, string> = {
   NEAR: 'NEAR', ETH: 'Ether', BTC: 'Bitcoin', SOL: 'Solana', TRX: 'TRON', XLM: 'Stellar Lumens', TON: 'Toncoin', XRP: 'XRP', ADA: 'Cardano',
   LTC: 'Litecoin', DOGE: 'Dogecoin', BCH: 'Bitcoin Cash', ZEC: 'Zcash', POL: 'POL', AVAX: 'Avalanche', BNB: 'BNB', MON: 'Monad', HYPE: 'HYPE',
 };
-/** A chain's logo in a round badge, or its first letter. */
-let badgeN = 0;
-/** An SVG with its ids made unique, so gradients still work when an earlier copy is hidden. */
-const uniqSvg = (svg: string) => {
-  const n = ++badgeN;
-  return svg.replace(/id="([^"]+)"/g, `id="$1-u${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-u${n})`).replace(/href="#([^"]+)"/g, `href="#$1-u${n}"`);
-};
-const coinBadge = (id: string, name: string) => `<span class="coin-badge" aria-hidden="true">${ICONS[id] ? uniqSvg(ICONS[id]) : `<b>${esc(name[0])}</b>`}</span>`;
-function assetRow(id: string, name: string) {
-  const h = natives[id];
-  const usd = usdOf(id);
-  const sym = h?.sym ?? '';
-  const title = COIN_NAMES[sym.toUpperCase()] ?? (sym || name);
-  const sub = h ? `${esc(h.text)} · ${esc(name)}` : `${esc(name)} · loading…`;
-  const right = usd !== undefined ? `<b>${fmtUsd(usd)}</b>` : h ? `<span class="small muted">${cfg.chain_id === 'mainnet' ? 'No price' : 'Test coin'}</span>` : '';
-  return `<a class="asset-row" href="#/${id}">${coinBadge(id, name)}<span class="grow"><b>${esc(title)}</b><span class="small muted">${sub}</span></span><span class="right">${right}</span></a>`;
+/** A coin's badge on the Assets list: its first letter on its colour. */
+const COIN_TINTS: Record<string, string> = { NEAR: 'var(--mv-ink)', ETH: 'var(--mv-iris)', USDC: 'var(--mv-sky)', BTC: 'var(--mv-brass)', SOL: 'var(--mv-success)' };
+const TINT_CYCLE = ['var(--mv-sky)', 'var(--mv-success)', 'var(--mv-brass)', 'var(--mv-iris)', 'var(--mv-coral)', 'var(--mv-ink)'];
+function coinTint(sym: string) {
+  return COIN_TINTS[sym] ?? TINT_CYCLE[[...sym].reduce((n, c) => n + c.charCodeAt(0), 0) % TINT_CYCLE.length];
 }
 
+/** The Assets screen (the Main board), drawn again whenever a balance arrives. */
 function renderAssets() {
-  const box = document.getElementById('asset-list');
+  const box = document.getElementById('home-screen');
   if (!box || !chainList.length) return;
-  const funded = (id: string) => !!natives[id] && natives[id].amount > 0;
-  const held = chainList.filter(([id]) => funded(id));
-  const others = chainList.filter(([id]) => !funded(id));
+  const mainnet = cfg.chain_id === 'mainnet';
+  const held = chainList.filter(([id]) => !!natives[id] && natives[id].amount > 0);
   held.sort((a, b) => (usdOf(b[0]) ?? 0) - (usdOf(a[0]) ?? 0));
-  const loading = others.filter(([id]) => !natives[id]).length;
-  const open = (box.querySelector('details') as HTMLDetailsElement | null)?.open ? ' open' : '';
-  box.innerHTML =
-    (held.length ? held.map(([id, n]) => assetRow(id, n)).join('') : `<p class="muted small">${loading ? 'Loading balances…' : 'Nothing here yet. Add funds to get started.'}</p>`) +
-    (others.length ? `<details class="empty-chains"${open}><summary class="small muted">${others.length} more chain${others.length === 1 ? '' : 's'}${loading ? ` · ${loading} loading` : ' with nothing yet'}</summary>${others.map(([id, n]) => assetRow(id, n)).join('')}</details>` : '');
+  const loading = chainList.filter(([id]) => !natives[id]).length;
+  const rows = held.map(([id, chain]) => {
+    const h = natives[id];
+    const sym = h.sym.toUpperCase();
+    const usd = usdOf(id);
+    return {
+      href: `#/${id}`, badge: (COIN_NAMES[sym] ?? sym)[0], tint: coinTint(sym), name: COIN_NAMES[sym] ?? h.sym, amount: h.text, chain,
+      usd: usd !== undefined ? fmtUsd(usd) : mainnet ? 'No price' : 'Test coin', move: '', moveColor: 'var(--mv-ink2)',
+    };
+  });
+  if (!rows.length) rows.push({ href: '#/', badge: '·', tint: 'var(--mv-line)', name: loading ? 'Loading balances…' : 'Nothing here yet', amount: loading ? `${loading} chains to go` : 'Add funds to get started', chain: 'Marvii', usd: '', move: '', moveColor: '' });
+  const vals = chainList.map(([id]) => usdOf(id)).filter((v): v is number => v !== undefined);
+  const name = deposits['chain-near']?.name ?? short(wallet);
+  const parts = document.getElementById('home-parts')!;
+  // Keep the cards that other code fills (waiting requests, the update offer).
+  for (const id of ['pending-alert', 'move-card']) {
+    const el = document.getElementById(id);
+    if (el) parts.append(el);
+  }
+  box.innerHTML = SCREENS.Main({
+    initial: name[0].toLowerCase(), name, network: `All chains · ${mainnet ? 'mainnet' : 'testnet'}`,
+    total: mainnet ? fmtUsd(vals.reduce((a, b) => a + b, 0)) : `${chainList.length} chains`,
+    changeHtml: mainnet ? '' : '<span style="color: var(--mv-ink2); font-size: 17px; font-weight: 500">Test coins have no value</span>',
+    assets: rows.map((r, i) => ({ ...r, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' })),
+  });
+  const cards = document.getElementById('home-cards')!;
+  cards.append(document.getElementById('pending-alert')!, document.getElementById('move-card')!);
+  document.getElementById('scan-btn')!.onclick = (e) => {
+    e.preventDefault();
+    scanSheet();
+  };
+  document.getElementById('acct-copy')!.onclick = (ev) => {
+    const b = ev.currentTarget as HTMLElement;
+    navigator.clipboard?.writeText(deposits['chain-near']?.name ?? wallet).catch(() => {});
+    b.classList.add('copied');
+    setTimeout(() => b.classList.remove('copied'), 1200);
+  };
   for (const [id] of chainList) {
     const u = usdOf(id);
     const el = document.querySelector(`#${id} [data-usd]`);
@@ -919,14 +957,6 @@ function renderAssets() {
       pl.innerHTML = `<span class="small muted">Price</span><b>${fmtUsd(p)}</b>`;
     }
   }
-  if (cfg.chain_id === 'mainnet') {
-    const vals = chainList.map(([id]) => usdOf(id)).filter((v): v is number => v !== undefined);
-    const num = document.getElementById('hero-num');
-    if (num) num.textContent = fmtUsd(vals.reduce((a, b) => a + b, 0));
-    const sub = document.getElementById('hero-sub');
-    const missing = held.filter(([id]) => usdOf(id) === undefined).length;
-    if (sub) sub.textContent = missing ? `Plus ${missing} chain${missing === 1 ? '' : 's'} without a price` : '';
-  }
 }
 
 /** Add funds, Receive and Send start by asking how, or on which chain. */
@@ -934,21 +964,12 @@ function pickSheet(kind: 'add' | 'receive' | 'send') {
   const modal = document.getElementById('modal')!;
   const close = '<div class="row end"><button class="secondary" id="cancel">Close</button></div>';
   if (kind === 'receive') return depositSheet('chain-near');
-  const which = kind as string;
   if (kind === 'add') {
-    const way = (tag: string, cls: string, attrs: string, ic: string, title: string, sub: string) =>
-      `<${tag} class="way" ${attrs}><span class="way-ic ${cls}">${ic}</span><span class="grow"><b>${title}</b><span class="small muted">${sub}</span></span><span class="ext" aria-hidden="true">${CHEV_RIGHT}</span></${tag}>`;
-    modal.innerHTML = `<div class="backdrop"><div class="card sheet pick-sheet page-sheet">
-      <div class="sheet-head"><button type="button" class="icon-btn" id="cancel" aria-label="Back">${CHEV_LEFT}</button><h2>Add funds</h2></div>
-      <p class="sheet-intro">Choose how you want to bring money into your wallet.</p>
-      ${way('button', 'w-iris', 'type="button" disabled', Q_ICONS.add, 'Buy with card or bank', 'Not available yet')}
-      ${way('button', 'w-blue', 'type="button" data-deposit="chain-near"', Q_ICONS.receive, 'From an exchange', 'Withdraw from your exchange to your address')}
-      ${way('button', 'w-green', 'type="button" data-deposit="chain-near"', SCAN_ICON, 'From another wallet', 'Show your address or QR code')}
-      ${way('a', 'w-brass', 'href="#/topup"', Q_ICONS.swap, 'Top up another chain', 'Move your funds to your address on another chain')}
-      ${way('a', 'w-ink', 'href="#/swap"', Q_ICONS.swap, 'Swap', 'Change one token for another')}
-      ${cfg.chain_id === 'mainnet' ? '' : '<div class="card notice-card"><b>Testnet</b><span class="small">These are test tokens with no real value.</span></div>'}
-      </div></div>`;
-  } else {
+    location.hash = '#/add';
+    return;
+  }
+  const which = kind as string;
+  {
     const rows = chainList.map(([id, n]) => {
       const h = natives[id];
       const can = which === 'receive' ? !!deposits[id]?.address : sendKeys[id] !== undefined;
@@ -966,14 +987,7 @@ function pickSheet(kind: 'add' | 'receive' | 'send') {
   modal.querySelectorAll('a.pick-row, a.way').forEach((a) => a.addEventListener('click', () => (modal.innerHTML = '')));
 }
 
-const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
-const CHEV_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-const CHECK_SMALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CHEV_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-const SCAN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M8 12h8"/></svg>';
-const CLOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>';
-const FILE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>';
 /** A page's header: a round back button, the title, and a note on the right. */
 function navHead(href: string, title: string, right = ''): string {
   return `<div class="nav-head"><a class="icon-btn" href="${href}" aria-label="Back">${CHEV_LEFT}</a><h1>${title}</h1>${right ? `<span class="nav-right small muted">${right}</span>` : ''}</div>`;
@@ -1006,15 +1020,15 @@ function whenText(t: number): string {
   if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString()) return `Yesterday, ${hm}`;
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${hm}`;
 }
-const ACT_KINDS = ['All', 'Sent', 'Received', 'Swaps', 'Other'];
+const ACT_KINDS = ['All', 'Sent', 'Received', 'Swaps', 'Agents'];
 const actKind = (l: string) => (/^sent/i.test(l) ? 'Sent' : /^received/i.test(l) ? 'Received' : humanLabel(l) === 'Swap' || /swap/i.test(l) ? 'Swaps' : 'Other');
 let activityItems: (HistoryItem & { chain: string })[] = [];
+let activityLoading = false;
 async function loadActivity() {
-  const list = document.getElementById('act-list');
-  if (!list) return;
   if (Date.now() - activityAt < 60000 && activityItems.length) return drawActivity();
   activityAt = Date.now();
-  list.innerHTML = '<p class="muted small">Loading…</p>';
+  activityLoading = true;
+  drawActivity();
   const chains = chainList.filter(([id]) => hasHistory(id.replace(/^chain-/, '')));
   const got = await Promise.all(chains.map(async ([id, name]) => {
     const chain = id.replace(/^chain-/, '');
@@ -1023,17 +1037,14 @@ async function loadActivity() {
     return (await history(chain, addr, wallet).catch(() => [] as HistoryItem[])).map((t) => ({ ...t, chain: name }));
   }));
   activityItems = got.flat().sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+  activityLoading = false;
   drawActivity();
 }
+/** Activity (the History board): every chain's recent transactions, by day. */
 function drawActivity() {
-  const list = document.getElementById('act-list')!;
-  const chips = document.getElementById('act-chains')!;
-  chips.innerHTML = ACT_KINDS.map((n) => `<button type="button" class="kind" data-act-chain="${esc(n)}" aria-pressed="${n === activityChain}">${esc(n)}</button>`).join('');
+  const box = document.getElementById('activity-screen');
+  if (!box) return;
   const shown = activityItems.filter((t) => activityChain === 'All' || actKind(t.label) === activityChain);
-  if (!shown.length) {
-    list.innerHTML = '<p class="muted small">Nothing yet.</p>';
-    return;
-  }
   const day = (t?: number) => {
     if (!t) return 'Earlier';
     const d = new Date(t).toDateString();
@@ -1041,11 +1052,24 @@ function drawActivity() {
   };
   const groups = new Map<string, typeof shown>();
   for (const t of shown) groups.set(day(t.time), [...(groups.get(day(t.time)) ?? []), t]);
-  list.innerHTML = [...groups].map(([d, items]) => `<div class="sec-label">${esc(d)}</div><div class="card act-card">${items.map((t) => {
-    const k = actKind(t.label);
-    const ic = k === 'Received' ? ARROW_DOWN : k === 'Sent' ? ARROW_UP : k === 'Swaps' ? Q_ICONS.swap : CHECK_SMALL;
-    return `<a class="act-row" href="${esc(t.link)}" target="_blank" rel="noopener"><span class="act-badge k-${k.toLowerCase()}${t.ok === false ? ' bad' : ''}">${ic}</span><span class="grow"><b>${esc(humanLabel(t.label))}</b><span class="small muted">${t.time ? esc(new Date(t.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })) : ''}${t.ok === false ? ' · failed' : ''}</span></span><span class="small muted">${esc(t.chain)}</span></a>`;
-  }).join('')}</div>`).join('');
+  const plain = { tint: 'var(--mv-line)', ink: 'var(--mv-ink)' };
+  const icon: Record<string, string> = { Received: '↓', Sent: '↑', Swaps: '⇄', Other: '✓' };
+  box.innerHTML = SCREENS.History({
+    filters: ACT_KINDS.map((label) => ({ label, ...chipStyle(label === activityChain) })),
+    emptyHtml: shown.length ? '' : `<p style="margin: 18px 4px; color: var(--mv-ink2); font-size: 14px">${activityLoading ? 'Loading…' : 'Nothing yet.'}</p>`,
+    days: [...groups].map(([d, items]) => ({
+      day: d,
+      items: items.map((t, i) => {
+        const k = actKind(t.label);
+        const bad = t.ok === false;
+        return {
+          ...(bad ? { tint: 'rgba(255,107,94,0.16)', ink: 'var(--mv-warning)' } : k === 'Other' ? { tint: 'rgba(240,190,85,0.18)', ink: 'var(--mv-brass)' } : plain),
+          icon: bad ? '!' : icon[k], what: humanLabel(t.label), by: `${t.time ? new Date(t.time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''}${bad ? ' · failed' : ''}`,
+          amount: '', color: 'var(--mv-ink)', chain: t.chain, link: t.link, rule: i < items.length - 1 ? '1px solid var(--mv-line)' : '0',
+        };
+      }),
+    })),
+  });
 }
 
 // ---- Scan: a QR code with an address or a Marvii permission link ----
@@ -1055,14 +1079,13 @@ let sendTo = '';
 function scanSheet() {
   const modal = document.getElementById('modal')!;
   const Detector = (window as any).BarcodeDetector;
-  modal.innerHTML = `<div class="backdrop"><div class="card sheet scan-sheet page-sheet">
-    <div class="scan-head"><button type="button" class="icon-btn" id="cancel" aria-label="Close">${CLOSE_ICON}</button><h2>Scan</h2><span></span></div>
-    <div class="scan-box" id="scan-box"><video playsinline muted></video><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><span class="scan-line"></span></div>
-    <div class="scan-text"><b>Point at a QR code</b><p class="small muted" id="scan-note">A wallet address to send to, or a Marvii permission link from an app or agent.</p></div>
-    <form class="row" id="scan-paste" hidden><input name="v" class="mono" placeholder="Paste the address or link" autocomplete="off" autocapitalize="none" spellcheck="false" required><button class="secondary">Go</button></form>
-    <div id="scan-out"></div>
-    <div class="two-btns scan-btns"><button type="button" class="secondary" id="scan-clip">Paste</button>${Detector ? '<label class="secondary file-btn">From photos<input type="file" accept="image/*" id="scan-file" hidden></label>' : ''}</div>
-  </div></div>`;
+  const btn = 'height: 48px; border-radius: 999px; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; cursor: pointer';
+  modal.innerHTML = `<div class="backdrop full"><div class="screen">${SCREENS.Scan({
+    boxDisplay: 'block',
+    videoHtml: '<video playsinline muted style="position: absolute; inset: 10px; width: 240px; height: 240px; object-fit: cover; border-radius: 12px"></video>',
+    outHtml: `<form id="scan-paste" hidden style="display: flex; gap: 8px"><input name="v" placeholder="Paste the address or link" autocomplete="off" autocapitalize="none" spellcheck="false" required style="flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 999px; background: var(--mv-surface); border: 1px solid var(--mv-line); color: var(--mv-ink); font: 15px 'Geist Variable', sans-serif; outline: none"><button style="all: unset; ${btn}; padding: 0 18px; background: var(--mv-line); color: var(--mv-ink)">Go</button></form><div id="scan-res"></div>`,
+    photosAttrHtml: Detector ? '' : ' data-off aria-disabled="true"',
+  })}</div></div>`;
   let stream: MediaStream | null = null;
   let timer = 0;
   const stop = () => {
@@ -1073,7 +1096,10 @@ function scanSheet() {
     stop();
     modal.innerHTML = '';
   };
-  document.getElementById('cancel')!.onclick = close;
+  document.getElementById('cancel')!.onclick = (e) => {
+    e.preventDefault();
+    close();
+  };
   const box = document.getElementById('scan-box')!;
   const note = document.getElementById('scan-note')!;
   const pasteForm = document.getElementById('scan-paste') as HTMLFormElement;
@@ -1087,11 +1113,13 @@ function scanSheet() {
       return;
     }
     stop();
-    box.hidden = true;
+    box.style.display = 'none';
     const addr = /^https?:/i.test(v) ? v : v.replace(/^[a-z]+:/i, '').split(/[?@]/)[0];
-    document.getElementById('scan-out')!.innerHTML = `<div class="qr-card"><div class="small muted">Scanned</div><p class="mono addr-full">${esc(addr)}</p></div>
-      <div class="two-btns"><button class="primary" id="scan-send">Send to it</button><button class="secondary" data-copy="${esc(addr)}">Copy</button></div>`;
-    document.getElementById('scan-send')!.onclick = () => {
+    pasteForm.hidden = true;
+    document.getElementById('scan-res')!.innerHTML = `<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px"><div style="font-size: 13px; color: var(--mv-ink2)">Scanned</div><div style="font: 600 15px 'Geist Mono Variable', monospace; margin-top: 4px; word-break: break-all">${esc(addr)}</div></section>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px"><a href="#" id="scan-send" style="${btn}; background: var(--mv-iris); color: var(--mv-paper)">Send to it</a><a href="#" data-copy="${esc(addr)}" style="${btn}; background: var(--mv-line); color: var(--mv-ink)">Copy</a></div>`;
+    document.getElementById('scan-send')!.onclick = (e) => {
+      e.preventDefault();
       sendTo = addr;
       pickSheet('send');
     };
@@ -1100,7 +1128,8 @@ function scanSheet() {
     ev.preventDefault();
     found(String(new FormData(pasteForm).get('v') ?? ''));
   };
-  document.getElementById('scan-clip')!.onclick = async () => {
+  document.getElementById('scan-clip')!.onclick = async (e) => {
+    e.preventDefault();
     const t = await navigator.clipboard?.readText?.().catch(() => '');
     if (t?.trim()) return found(t);
     pasteForm.hidden = false;
@@ -1138,107 +1167,209 @@ function scanSheet() {
 
 /** Every chain with something in it: its address, and what it holds there. */
 function drawByChain() {
-  const box = document.getElementById('bychain-list');
+  const box = document.getElementById('bychain-screen');
   if (!box) return;
+  const mainnet = cfg.chain_id === 'mainnet';
   const held = chainList.filter(([id]) => natives[id]?.amount > 0);
   held.sort((a, b) => (usdOf(b[0]) ?? 0) - (usdOf(a[0]) ?? 0));
-  const total = document.getElementById('bychain-total');
-  if (total) total.textContent = cfg.chain_id === 'mainnet' ? fmtUsd(chainList.map(([id]) => usdOf(id) ?? 0).reduce((x, y) => x + y, 0)) : `${held.length} with funds`;
-  box.innerHTML = held.length
-    ? held.map(([id, name]) => {
-        const h = natives[id];
-        const usd = usdOf(id);
-        const addr = deposits[id]?.name ?? deposits[id]?.address ?? '';
-        const tokens = document.querySelectorAll(`#${id} .tok-rows > *`).length;
-        return `<a class="card chain-card" href="#/${id}">
-          <div class="chain-card-top">${coinBadge(id, name)}<span class="grow"><b>${esc(name)}</b><span class="mono small muted">${esc(short(addr))}</span></span><b>${usd !== undefined ? fmtUsd(usd) : ''}</b></div>
-          <div class="chain-card-row"><span>${esc(h.text)}</span><span class="muted">${usd !== undefined ? fmtUsd(usd) : cfg.chain_id === 'mainnet' ? '' : 'Test coin'}</span></div>
-          ${tokens ? `<div class="chain-card-row"><span>${tokens} more token${tokens === 1 ? '' : 's'}</span><span class="muted">›</span></div>` : ''}
-        </a>`;
-      }).join('')
-    : '<p class="muted">Nothing here yet. Add funds to get started.</p>';
+  const money = (id: string) => (usdOf(id) !== undefined ? fmtUsd(usdOf(id)!) : mainnet ? '' : 'Test coin');
+  box.innerHTML = SCREENS.ByChain({
+    total: mainnet ? fmtUsd(chainList.map(([id]) => usdOf(id) ?? 0).reduce((x, y) => x + y, 0)) : `${held.length} with funds`,
+    chains: held.map(([id, name]) => {
+      const addr = deposits[id]?.name ?? deposits[id]?.address ?? '';
+      const tokens = (chainTokens[id] ?? []).map((t) => ({ n: t.n, v: t.verified ? (mainnet ? '' : 'Test coin') : 'Unverified' }));
+      return { href: `#/${id}`, badge: name[0], tint: coinTint(natives[id].sym.toUpperCase()), name, addr: addr.length > 20 ? short(addr) : addr, total: money(id), tokens: [{ n: natives[id].text, v: money(id) }, ...tokens] };
+    }),
+  });
 }
 
-/** Lays the open Send form out as the Send page: back button, To, the chain
- *  and balance, a big amount with quick fractions, then Review. The form's
- *  fields and its submit logic stay as each chain built them. */
+/** Board styles for the Send page's fields. */
+const FIELD_INPUT = 'display: block; width: 100%; background: none; border: 0; color: var(--mv-ink); font: 600 18px \'Geist Variable\', sans-serif; outline: none; padding: 4px 0 0';
+const FIELD_CARD = 'display: block; margin-top: 10px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px';
+/** Who this browser sent to recently on each chain (kept on this device only). */
+const recentTo = {
+  get(id: string): string[] {
+    try {
+      return JSON.parse(localStorage.getItem(`marvii-near:recent:${id}`) ?? '[]');
+    } catch {
+      return [];
+    }
+  },
+  add(id: string, to: string) {
+    try {
+      localStorage.setItem(`marvii-near:recent:${id}`, JSON.stringify([to, ...recentTo.get(id).filter((x) => x !== to)].slice(0, 3)));
+    } catch {}
+  },
+};
+const shortTo = (a: string) => (a.length > 16 ? short(a) : a);
+
+/** Turns the open Send form into the Send board. The form element, its
+ *  fields and the chain's own submit logic stay; only the layout changes. */
 function sendPage(id: string) {
   const f = document.getElementById('send') as HTMLFormElement | null;
   if (!f) return;
-  f.classList.add('page-sheet', 'send-page');
   const name = chainList.find(([x]) => x === id)?.[1] ?? '';
-  const cancel = f.querySelector<HTMLButtonElement>('#cancel');
-  f.querySelector('h2')!.outerHTML = `<div class="sheet-head"><button type="button" class="icon-btn" id="send-back" aria-label="Back">${CHEV_LEFT}</button><h2>Send</h2></div>`;
-  document.getElementById('send-back')!.onclick = () => cancel?.click();
-  if (cancel) cancel.hidden = true;
-  const head = f.querySelector('.sheet-head')!;
+  const mainnet = cfg.chain_id === 'mainnet';
+  const to = f.querySelector<HTMLInputElement>('[name="to"]')!;
+  const amt = f.querySelector<HTMLInputElement>('input[name="amount"]')!;
+  const sel = f.querySelector<HTMLSelectElement>('select[name="asset"]');
   const balP = Array.from(f.querySelectorAll<HTMLElement>(':scope > p')).find((p) => /balance/i.test(p.textContent ?? ''));
-  const toL = f.querySelector('[name="to"]')?.closest('label');
-  const assetL = f.querySelector('select[name="asset"]')?.closest('label');
-  const amt = f.querySelector<HTMLInputElement>('input[name="amount"]');
-  const amtL = amt?.closest('label');
-  // The chain, and what's available on it.
-  const card = document.createElement('div');
-  card.className = 'send-chain';
-  const avail = balP ? esc(balP.textContent!.replace(/^Balance\s*/i, '').replace(/\.\s.*$/, '')) + ' available' : natives[id] ? `${esc(natives[id].text)} available` : '';
-  card.innerHTML = `${coinBadge(id, name || '?')}<span class="grow"><b>${esc(name)}</b><span class="small muted">${avail}</span></span>`;
-  if (assetL) card.append(assetL);
-  if (balP) balP.hidden = true;
-  head.after(...[toL, card].filter(Boolean) as Node[]);
-  if (amt && amtL) {
-    amtL.classList.add('amt-big');
-    amt.placeholder = '0';
-    const fr = document.createElement('div');
-    fr.className = 'fractions';
-    const token = !!assetL;
-    fr.innerHTML = ['25%', '50%', token ? 'Max' : '75%'].map((t) => `<button type="button" class="kind" data-frac="${t}">${t}</button>`).join('');
-    card.after(amtL, fr);
-    fr.onclick = (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-frac]');
-      if (!b) return;
-      const sel = f.querySelector<HTMLSelectElement>('select[name="asset"]');
-      const raw = sel ? (sel.selectedOptions[0]?.textContent?.match(/\(([\d.]+)\)/)?.[1] ?? '') : String(natives[id]?.amount ?? '');
+  const amtLabel = amt.closest('label')?.textContent ?? '';
+  const extras = Array.from(f.querySelectorAll('label')).filter((l) => !l.contains(to) && !l.contains(amt) && !(sel && l.contains(sel)));
+  const extraHtml = extras.map((l, i) => `<label style="${FIELD_CARD}"><span style="font-size: 13px; color: var(--mv-ink2)">${esc((l.firstChild?.textContent ?? '').trim())}</span><span data-slot="x${i}"></span></label>`).join('');
+  const extraInputs = extras.map((l) => l.querySelector('input, select') as HTMLElement);
+  const nativeSym = natives[id]?.sym.toUpperCase() ?? amtLabel.match(/\(([^)]+)\)/)?.[1] ?? '';
+  const symNow = () => (sel ? (sel.selectedOptions[0]?.textContent ?? '').replace(/\s*\(.*$/, '') : nativeSym);
+  const balNow = () => (sel ? sel.selectedOptions[0]?.textContent?.match(/\(([\d.,]+)\)/)?.[1] ?? '' : balP ? balP.textContent!.replace(/^Balance\s*/i, '').split(/\s/)[0] : natives[id] ? String(natives[id].amount) : '');
+  const unitUsd = () => {
+    const p = prices[symNow().toUpperCase()];
+    return p && Number.isFinite(p) ? p : undefined;
+  };
+  const recent = recentTo.get(id);
+  f.className = 'screen send-screen';
+  f.closest('.backdrop')?.classList.add('full');
+  f.innerHTML = SCREENS.Send({
+    toHtml: '<span data-slot="to"></span><span id="to-hint" style="font-size: 13px; color: var(--mv-ink2)"></span>',
+    extraHtml,
+    recent: recent.map(shortTo),
+    tint: coinTint(symNow().toUpperCase()), badge: (symNow() || name || '?')[0], asset: symNow(), avail: '', caretDisplay: sel ? 'inline' : 'none',
+    assetHtml: '<span data-slot="asset"></span>',
+    amountHtml: `<span data-slot="amount"></span><span id="amt-sym" style="color: var(--mv-ink2)"> ${esc(symNow())}</span>`,
+    usd: '\u00a0',
+    quick: ['25%', '50%', sel ? 'Max' : '75%'],
+    facts: [
+      { k: 'Network', v: `${name}${mainnet ? '' : ' testnet'}`, rule: '1px solid var(--mv-line)' },
+      { k: 'You approve with', v: 'Your passkey', rule: '0' },
+    ],
+    note: 'You confirm with your passkey. Nothing leaves your account before that.',
+  });
+  // The chips hold the full address; they show it shortened.
+  f.querySelectorAll<HTMLElement>('[data-to]').forEach((c, i) => (c.dataset.to = recent[i]));
+  const slot = (k: string, el: HTMLElement) => f.querySelector(`[data-slot="${k}"]`)!.replaceWith(el);
+  to.removeAttribute('class');
+  to.style.cssText = FIELD_INPUT;
+  slot('to', to);
+  extraInputs.forEach((el, i) => {
+    el.removeAttribute('class');
+    el.style.cssText = FIELD_INPUT;
+    slot(`x${i}`, el);
+  });
+  amt.removeAttribute('class');
+  amt.placeholder = '0';
+  amt.style.cssText = 'font: inherit; letter-spacing: inherit; color: var(--mv-ink); background: none; border: 0; outline: none; padding: 0; margin: 0; text-align: right; width: 1ch';
+  slot('amount', amt);
+  if (sel) {
+    sel.setAttribute('style', SEL.slice(7, -1));
+    slot('asset', sel);
+  } else f.querySelector('[data-slot="asset"]')?.remove();
+  const tokenCard = f.querySelectorAll('section')[0] as HTMLElement;
+  const hint = document.getElementById('to-hint')!;
+  const usdEl = f.querySelectorAll('section')[1]?.children[1] as HTMLElement | undefined;
+  const ctx2d = document.createElement('canvas').getContext('2d');
+  const paint = () => {
+    const sym = symNow();
+    const [badge, info] = [tokenCard.children[0] as HTMLElement, tokenCard.children[1] as HTMLElement];
+    badge.textContent = (sym || name || '?')[0];
+    badge.style.background = coinTint(sym.toUpperCase());
+    info.children[0].textContent = sym;
+    info.children[1].textContent = balNow() ? `${balNow()} available` : '';
+    document.getElementById('amt-sym')!.textContent = ` ${sym}`;
+    if (ctx2d) {
+      // Long amounts shrink so the number and symbol stay on one line.
+      const line = amt.parentElement!;
+      line.style.fontSize = '56px';
+      ctx2d.font = getComputedStyle(amt).font;
+      const w = ctx2d.measureText(amt.value || '0').width;
+      const total = w + ctx2d.measureText(` ${sym}`).width;
+      const room = line.clientWidth - 8;
+      const k = total > room ? room / total : 1;
+      line.style.fontSize = `${Math.floor(56 * k)}px`;
+      amt.style.width = `${Math.ceil(w * k) + 2}px`;
+    }
+    const n = Number(amt.value);
+    const u = unitUsd();
+    if (usdEl) usdEl.textContent = u !== undefined && n > 0 ? `≈ ${fmtUsd(n * u)}` : !mainnet && n > 0 ? 'Test coin, no value' : '\u00a0';
+    const known = recent.includes(to.value.trim());
+    hint.textContent = known ? 'Sent before from this device' : `An address on ${name}`;
+    hint.style.color = known ? 'var(--mv-success)' : 'var(--mv-ink2)';
+  };
+  amt.addEventListener('input', paint);
+  to.addEventListener('input', paint);
+  sel?.addEventListener('change', paint);
+  requestAnimationFrame(paint);
+  paint();
+  const close = () => (document.getElementById('modal')!.innerHTML = '');
+  f.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('#send-back')) {
+      e.preventDefault();
+      close();
+    }
+    if (t.closest('[data-submit]')) {
+      e.preventDefault();
+      f.requestSubmit();
+    }
+    const chip = t.closest<HTMLElement>('[data-to]');
+    if (chip) {
+      to.value = chip.dataset.to!;
+      paint();
+    }
+    const b = t.closest<HTMLElement>('[data-frac]');
+    if (b) {
+      const raw = balNow().replace(/,/g, '');
       const bal = Number(raw);
       if (!Number.isFinite(bal) || bal <= 0) return;
-      const p = b.dataset.frac === 'Max' ? 1 : parseInt(b.dataset.frac!) / 100;
-      amt.value = b.dataset.frac === 'Max' ? raw : String(Math.floor(bal * p * 1e6) / 1e6);
-    };
-  }
+      amt.value = b.dataset.frac === 'Max' ? raw : String(Math.floor(bal * (parseInt(b.dataset.frac!) / 100) * 1e6) / 1e6);
+      paint();
+    }
+  };
   f.addEventListener('submit', () => {
-    const sel = f.querySelector<HTMLSelectElement>('select[name="asset"]');
-    const sym = sel ? (sel.selectedOptions[0]?.textContent ?? '').replace(/\s*\(.*$/, '') : natives[id]?.sym ?? '';
-    lastSend = { amount: amt?.value.trim() ?? '', sym, to: (f.querySelector<HTMLInputElement>('[name="to"]')?.value ?? '').trim(), chain: name };
+    lastSend = { amount: amt.value.trim(), sym: symNow(), to: to.value.trim(), chain: name, id };
   }, true);
-  const info = document.createElement('div');
-  info.className = 'info-rows';
-  info.innerHTML = `<div><span class="muted">Network</span><b>${esc(name)}${cfg.chain_id === 'mainnet' ? '' : ' testnet'}</b></div><div><span class="muted">You approve with</span><b>Your passkey</b></div>`;
-  const actions = f.querySelector('.row.end');
-  actions?.before(info);
-  const review = actions?.querySelector<HTMLButtonElement>('.primary');
-  if (review) review.textContent = 'Review send';
-  actions?.insertAdjacentHTML('afterend', '<p class="small muted center">You confirm with your passkey. Nothing leaves your account before that.</p>');
 }
 
-/** A chain's tile on the Assets page. */
-function chainTile(id: string, name: string) {
-  const icon = ICONS[id] ? `<span class="coin" aria-hidden="true">${ICONS[id]}</span>` : '';
-  return `<a class="chain-tile" id="tile-${id}" href="#/${id}">${icon}<span class="tile-name">${esc(name)}</span><span class="bal muted">…</span></a>`;
-}
 
-/** A chain's own page: balance, Send and Receive, what it holds, history. */
-function chainView(id: string, name: string) {
-  return `<section class="view" data-view="${id}" id="${id}">
-    ${navHead('#/', esc(name), `on ${esc(name)}${cfg.chain_id === 'mainnet' ? '' : ' testnet'}`)}
-    <div class="price-line" data-price hidden></div>
-    <section class="card bal-card">${coinBadge(id, name)}<span class="grow"><span class="small muted">Your balance</span><b class="bal">…</b></span><span class="right small muted" data-usd></span></section>
-    <div class="acts"></div>
-    ${id === 'chain-998' ? HL_CARD : ''}
-    <div class="sec-label">Assets</div>
-    <div class="card"><div class="assets"><p class="muted small">Loading…</p></div></div>
-    <div class="sec-label">Recent activity</div>
-    <div class="card act-card"><ul class="list history" data-history="${id}"><li class="muted small">Open to load.</li></ul></div>
-    <a class="see-all" href="#/activity">See all activity</a>
+/** A chain's own page: the Token board on top (drawn by drawChain), then
+ *  what else the chain holds and its address. */
+function chainView(id: string, _name: string) {
+  return `<section class="view screen" data-view="${id}" id="${id}"><div class="chain-top"></div>
+    <div class="chain-extras grid-gap">
+      ${id === 'chain-998' ? HL_CARD : ''}
+      <div class="sec-label">On this chain</div>
+      <div class="card"><div class="assets"><p class="muted small">Loading…</p></div></div>
+    </div>
   </section>`;
+}
+
+/** Each chain's recent transactions, or why there are none. */
+const chainHist: Record<string, HistoryItem[] | string> = {};
+function drawChain(id: string) {
+  const el = document.querySelector(`#${id} .chain-top`);
+  if (!el) return;
+  const mainnet = cfg.chain_id === 'mainnet';
+  const name = chainList.find(([x]) => x === id)?.[1] ?? '';
+  const h = natives[id];
+  const sym = h?.sym.toUpperCase() ?? '';
+  const usd = usdOf(id);
+  const sk = sendKeys[id];
+  const hist = chainHist[id];
+  const items = Array.isArray(hist) ? hist.slice(0, 5) : [];
+  const title = COIN_NAMES[sym] ?? name;
+  el.innerHTML = SCREENS.Token({
+    title, sub: `on ${name}${mainnet ? '' : ' testnet'}`, priceDisplay: 'none', price: '', priceMoveHtml: '', ranges: [], line: '', area: '',
+    tint: coinTint(sym), badge: title[0], balance: h?.text ?? '…', usd: usd !== undefined ? fmtUsd(usd) : h ? (mainnet ? 'No price' : 'Test coin') : '',
+    usdMove: '', usdMoveColor: 'var(--mv-ink2)',
+    acts: [
+      { label: 'Receive', href: '#/', attrHtml: `data-deposit="${id}"` },
+      { label: 'Send', href: '#/', attrHtml: sk !== undefined ? `data-send="${sk}"` : 'data-off aria-disabled="true" title="Not yet on this chain"' },
+      { label: 'Swap', href: '#/swap', attrHtml: '' },
+    ],
+    emptyHtml: items.length ? '' : `<p style="margin: 12px 0; color: var(--mv-ink2); font-size: 14px">${typeof hist === 'string' ? hist : 'Open to load.'}</p>`,
+    activity: items.map((t, i) => ({
+      link: t.link, what: humanLabel(t.label), when: t.time ? whenText(t.time) : '', amount: t.ok === false ? 'Failed' : '',
+      color: t.ok === false ? 'var(--mv-warning)' : 'var(--mv-ink)', rule: i < items.length - 1 ? '1px solid var(--mv-line)' : '0',
+    })),
+  });
 }
 
 /** Fills a chain row: the native balance on the row, and in its dropdown the
@@ -1246,13 +1377,13 @@ function chainView(id: string, name: string) {
 function fillChain(id: string, address: string, native: string, assets: string[], explorer?: string, sendChain?: number | string) {
   const d = document.getElementById(id);
   if (!d) return;
-  d.querySelector('.bal')!.textContent = native;
   noteHolding(id, native);
   const tile = document.querySelector(`#tile-${id} .bal`);
   if (tile) tile.textContent = native;
   const link = explorer ? ` <a class="small" target="_blank" rel="noopener" href="${esc(explorer)}">Explorer</a>` : '';
   deposits[id] = { address, explorer };
   setActions(id, sendChain);
+  if (id === receiveId) drawReceive();
   const sym = native.split(' ').pop()!;
   const icon = ICONS[id] ? `<span class="coin small" aria-hidden="true">${ICONS[id]}</span>` : '';
   d.querySelector('.assets')!.innerHTML =
@@ -1263,6 +1394,8 @@ function fillChain(id: string, address: string, native: string, assets: string[]
 /** Where each chain page's tokens come from: the relayer's key for the
  *  chain, the address, and (EVM) the native coin for the Send list. */
 const tokenSources: Record<string, { key: string; address: string; native?: Held }> = {};
+/** The tokens each chain holds besides its coin, for By chain. */
+const chainTokens: Record<string, { n: string; verified: boolean }[]> = {};
 
 /** Lists every token the address holds on the chain, under the native
  *  coin, as soon as the chain's indexer reports it. Called when balances
@@ -1287,6 +1420,9 @@ async function showTokens(id: string) {
     html = (await knownEvmTokens(evmId, s.address, held)).join('');
   }
   if (evmId != null) holdings[evmId] = held;
+  chainTokens[id] = list
+    ? list.filter((t) => !t.spam && t.raw != null && t.decimals != null).map((t) => ({ n: `${tokenAmount(t)} ${tokenLabel(s.key, t)}`, verified: !!VERIFIED[`${s.key}:${t.id}`] }))
+    : held.filter((h) => h.token).map((h) => ({ n: `${h.balance} ${h.symbol}`, verified: true }));
   const box = document.querySelector(`#${id} .assets`);
   if (!box) return;
   let el = box.querySelector('.tok-rows');
@@ -1335,46 +1471,45 @@ function route() {
   views.forEach((x) => x.classList.toggle('on', x === v));
   const proto = PROTOCOLS.find((p) => `p-${p.id}` === v?.dataset.view);
   document.title = proto ? `${proto.name} · Marvii` : VIEW_TITLES[v?.dataset.view ?? ''] ? `${VIEW_TITLES[v!.dataset.view!]} · Marvii` : 'Marvii';
-  if (v?.dataset.view?.startsWith('chain-')) {
+  if (v?.classList.contains('screen') && DEMO_MODE) {
+    // Mockup data only: nothing to load.
+  } else if (v?.dataset.view?.startsWith('chain-')) {
     loadHistory(v.dataset.view).catch(() => {});
     showTokens(v.dataset.view).catch(() => {});
   }
-  if (v?.dataset.view === 'agent') renderAgent();
-  if (v?.dataset.view === 'protean-file') renderPlaybook();
-  if (v?.dataset.view === 'activity') loadActivity().catch(() => {});
-  if (v?.dataset.view === 'bychain') drawByChain();
+  if (!DEMO_MODE) {
+    if (v?.dataset.view === 'agent') renderAgent();
+    if (v?.dataset.view === 'activity') loadActivity().catch(() => {});
+    if (v?.dataset.view === 'bychain') drawByChain();
+    if (v?.dataset.view === 'receive') drawReceive();
+  }
   markTab(v?.dataset.view ?? 'home');
+  markView(v?.dataset.view ?? 'home');
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
 
 /** A chain's recent transactions, loaded when its page opens. */
 async function loadHistory(id: string) {
-  const ul = document.querySelector<HTMLElement>(`[data-history="${id}"]`);
-  if (!ul || ul.dataset.loaded) return;
+  if (Array.isArray(chainHist[id])) return;
   const chain = id.replace(/^chain-/, '');
-  const d = deposits[id];
-  if (!d?.address && chain !== 'near') {
-    ul.innerHTML = '<li class="muted small">Loading…</li>';
+  const set = (v: HistoryItem[] | string) => {
+    chainHist[id] = v;
+    drawChain(id);
+  };
+  const exp = () => deposits[id]?.explorer;
+  const more = () => (exp() ? ` <a target="_blank" rel="noopener" href="${esc(exp())}">Open the explorer ›</a>` : '');
+  if (!deposits[id]?.address && chain !== 'near') {
+    set('Loading…');
     await until(async () => deposits[id]?.address, 20000);
   }
-  const addr = deposits[id]?.address ?? '';
-  const explorer = deposits[id]?.explorer;
-  const more = explorer ? `<li class="small"><a target="_blank" rel="noopener" href="${esc(explorer)}">Everything on the explorer ›</a></li>` : '';
-  if (!hasHistory(chain)) {
-    ul.innerHTML = explorer ? `<li class="muted small">This chain's history is on its explorer.</li>${more}` : '<li class="muted small">No history source for this chain yet.</li>';
-    ul.dataset.loaded = '1';
-    return;
-  }
-  ul.innerHTML = '<li class="muted small">Loading…</li>';
+  if (!hasHistory(chain)) return set(exp() ? `This chain's history is on its explorer.${more()}` : 'No history source for this chain yet.');
+  set('Loading…');
   try {
-    const items = await history(chain, addr, wallet);
-    ul.dataset.loaded = '1';
-    ul.innerHTML = (items.length
-      ? items.slice(0, 5).map((t) => `<li><a class="act-row" target="_blank" rel="noopener" href="${esc(t.link)}"><span class="grow"><b>${esc(humanLabel(t.label))}</b><span class="small muted">${t.time ? esc(whenText(t.time)) : ''}${t.ok === false ? ' · failed' : ''}</span></span><span class="ext" aria-hidden="true">${CHEV_RIGHT}</span></a></li>`).join('')
-      : '<li class="muted small">Nothing yet.</li>') + more;
+    const items = await history(chain, deposits[id]?.address ?? wallet, wallet);
+    set(items.length ? items : `Nothing yet.${more()}`);
   } catch {
-    ul.innerHTML = `<li class="muted small">History is unavailable right now.</li>${more}`;
+    set(`History is unavailable right now.${more()}`);
   }
 }
 
@@ -2023,57 +2158,108 @@ async function hlCard() {
 
 type IntentsToken = { asset: string; symbol: string; chain: string; decimals: number; price: number };
 
-/** The Swap card: a dry NEAR Intents quote (1Click, through the relayer,
- *  which always asks with `dry: true`). Nothing is deposited or signed. */
+const SEL = 'style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px"';
+const INTENTS_CHAINS: Record<string, string> = { near: 'NEAR', eth: 'Ethereum', base: 'Base', arb: 'Arbitrum', btc: 'Bitcoin', sol: 'Solana', zec: 'Zcash', doge: 'Dogecoin', xrp: 'XRP', tron: 'TRON', cardano: 'Cardano', ltc: 'Litecoin', bch: 'Bitcoin Cash' };
+const intentsChain = (c: string) => INTENTS_CHAINS[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
+const quoteRows = (rows: [string, string][]) => rows.map(([k, v], i) => `<div style="display: flex; justify-content: space-between; padding: 8px 0;${i < rows.length - 1 ? ' border-bottom: 1px solid var(--mv-line);' : ''}"><dt style="color: var(--mv-ink2)">${esc(k)}</dt><dd style="margin: 0">${v}</dd></div>`).join('');
+
+/** Swap (the Swap board): a dry NEAR Intents quote (1Click, through the
+ *  relayer, which always asks with `dry: true`). Nothing is deposited or signed. */
 function swapCard() {
-  const form = document.getElementById('swap') as HTMLFormElement | null;
-  if (!form) return;
-  const out = document.getElementById('swap-out')!;
-  const names: Record<string, string> = { near: 'NEAR', eth: 'Ethereum', btc: 'Bitcoin', sol: 'Solana', zec: 'Zcash', doge: 'Dogecoin', xrp: 'XRP', tron: 'TRON', cardano: 'Cardano', ltc: 'Litecoin', bch: 'Bitcoin Cash' };
+  const box = document.getElementById('swap-screen');
+  if (!box) return;
   let tokens: IntentsToken[] = [];
+  let from = 0;
+  let to = 1;
+  let quote: [string, string][] = [['Rate', '—'], ['Route', '—'], ['Minimum received', '—']];
+  let recv = '0';
+  const draw = () => {
+    const amount = (document.querySelector('#swap [name="amount"]') as HTMLInputElement | null)?.value ?? '';
+    const a = tokens[from];
+    const b = tokens[to];
+    const opts = (sel: number) => tokens.map((x, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${esc(x.symbol)} · ${esc(intentsChain(x.chain))}</option>`).join('');
+    const usd = a?.price && Number(amount) ? fmtUsd(a.price * Number(amount)) : '';
+    box.innerHTML = SCREENS.Swap({
+      payLabel: a ? `You pay · on ${intentsChain(a.chain)}` : 'You pay', payBal: 'From NEAR Intents', amount,
+      payTint: coinTint(a?.symbol.toUpperCase() ?? ''), payBadge: a?.symbol[0] ?? '·', paySym: a?.symbol ?? (tokens.length ? '' : 'Loading…'),
+      paySelectHtml: `<select name="from" aria-label="You pay" ${SEL}>${opts(from)}</select>`, payUsd: usd,
+      recvLabel: b ? `You receive · on ${intentsChain(b.chain)}` : 'You receive', recvBal: '', recvAmount: recv,
+      recvTint: coinTint(b?.symbol.toUpperCase() ?? ''), recvBadge: b?.symbol[0] ?? '·', recvSym: b?.symbol ?? '',
+      recvSelectHtml: `<select name="to" aria-label="You receive" ${SEL}>${opts(to)}</select>`, recvNote: 'Into your NEAR Intents balance',
+      quoteHtml: quoteRows(quote), submitLabel: 'Get quote',
+      note: 'Quote only for now: swaps run on balances this account holds in NEAR Intents. To move funds between chains, use Top up a chain.',
+    });
+    const f = document.getElementById('swap') as HTMLFormElement;
+    (f.elements.namedItem('from') as HTMLSelectElement).onchange = (e) => {
+      from = Number((e.target as HTMLSelectElement).value);
+      recv = '0';
+      draw();
+    };
+    (f.elements.namedItem('to') as HTMLSelectElement).onchange = (e) => {
+      to = Number((e.target as HTMLSelectElement).value);
+      recv = '0';
+      draw();
+    };
+    const amt = f.elements.namedItem('amount') as HTMLInputElement;
+    amt.oninput = () => {
+      const t = tokens[from];
+      document.getElementById('swap-usd')!.textContent = t?.price && Number(amt.value) ? fmtUsd(t.price * Number(amt.value)) : '';
+    };
+    f.querySelector<HTMLElement>('[data-flip]')!.onclick = (e) => {
+      e.stopPropagation();
+      [from, to] = [to, from];
+      recv = '0';
+      draw();
+    };
+    // Balances held in NEAR Intents aren't read yet, so Half and Max wait.
+    f.querySelectorAll<HTMLElement>('[data-frac]').forEach((b) => b.setAttribute('data-off', ''));
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const a = tokens[from];
+      const b = tokens[to];
+      if (!a || !b) return;
+      const show = (rows: [string, string][]) => {
+        quote = rows;
+        document.getElementById('swap-out')!.innerHTML = quoteRows(rows);
+      };
+      try {
+        if (a.asset === b.asset) throw new Error('Pick two different assets');
+        show([['Quote', 'Asking NEAR Intents…']]);
+        const r = await fetch(`${RELAYER}/intents/quote`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ from: a.asset, to: b.asset, amount: toUnits(amt.value, a.decimals), account: wallet }),
+          signal: AbortSignal.timeout(25000),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(/liquidity/i.test(j.error ?? '') ? 'No solver is quoting this pair right now. Try another.' : j.error ?? 'No quote');
+        const q = j.quote;
+        recv = q.amountOutFormatted;
+        document.getElementById('swap-recv')!.textContent = recv;
+        const rate = Number(q.amountOutFormatted) / Number(q.amountInFormatted);
+        show([
+          ['Rate', Number.isFinite(rate) ? `1 ${esc(a.symbol)} = ${esc(rate.toPrecision(4))} ${esc(b.symbol)}` : '—'],
+          ['Route', `${esc(intentsChain(a.chain))} → ${esc(intentsChain(b.chain))}, about ${esc(q.timeEstimate)} s`],
+          ['Minimum received', `${esc(fmtUnits(BigInt(q.minAmountOut), b.decimals, Math.min(8, b.decimals)))} ${esc(b.symbol)}`],
+        ]);
+      } catch (e) {
+        show([['Quote', `<span style="color: var(--mv-warning)">${esc((e as Error).message ?? e)}</span>`]]);
+      }
+    };
+  };
+  draw();
   get(`${RELAYER}/intents/tokens`)
     .then((t: IntentsToken[]) => {
       tokens = t;
-      const opts = t.map((x) => `<option value="${esc(x.asset)}">${esc(x.symbol)} · ${esc(names[x.chain] ?? x.chain)}</option>`).join('');
-      for (const n of ['from', 'to']) (form.elements.namedItem(n) as HTMLSelectElement).innerHTML = opts;
-      (form.elements.namedItem('to') as HTMLSelectElement).selectedIndex = Math.min(1, t.length - 1);
+      to = Math.min(1, t.length - 1);
+      draw();
     })
-    .catch(() => (out.innerHTML = '<span class="muted">Quotes are unavailable right now.</span>'));
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const f = new FormData(form);
-    const from = tokens.find((x) => x.asset === f.get('from'));
-    const to = tokens.find((x) => x.asset === f.get('to'));
-    if (!from || !to) return;
-    try {
-      if (from.asset === to.asset) throw new Error('Pick two different assets');
-      out.innerHTML = '<span class="muted">Asking NEAR Intents…</span>';
-      const r = await fetch(`${RELAYER}/intents/quote`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ from: from.asset, to: to.asset, amount: toUnits(String(f.get('amount')), from.decimals), account: wallet }),
-        signal: AbortSignal.timeout(25000),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(/liquidity/i.test(j.error ?? '') ? 'No solver is quoting this pair right now. Try another.' : j.error ?? 'No quote');
-      const q = j.quote;
-      const usd = (v: string) => (v ? ` ($${Number(v).toFixed(2)})` : '');
-      const recv = document.getElementById('swap-recv');
-      if (recv) recv.textContent = q.amountOutFormatted;
-      const rate = Number(q.amountOutFormatted) / Number(q.amountInFormatted);
-      out.innerHTML = `${Number.isFinite(rate) ? `<div class="row between"><span class="muted">Rate</span><span>1 ${esc(from.symbol)} = ${esc(rate.toPrecision(4))} ${esc(to.symbol)}</span></div>` : ''}
-        <div class="row between"><span class="muted">You'd get</span><span>${esc(q.amountOutFormatted)} ${esc(to.symbol)}${esc(usd(q.amountOutUsd))}</span></div>
-        <div class="row between"><span class="muted">Minimum received</span><span>${esc(fmtUnits(BigInt(q.minAmountOut), to.decimals, Math.min(8, to.decimals)))} ${esc(to.symbol)}</span></div>
-        <div class="row between"><span class="muted">Time</span><span>about ${esc(q.timeEstimate)} s</span></div>`;
-    } catch (e) {
-      out.innerHTML = `<span class="error">${esc((e as Error).message ?? e)}</span>`;
-    }
-  };
+    .catch(() => {
+      quote = [['Quote', 'Quotes are unavailable right now.']];
+      draw();
+    });
 }
 
-/** Mainnet assets a top-up moves (1Click's /v0/tokens; the extension's
- *  intents.rs has the same table). `rpc` marks a chain the page can deposit
- *  from: the passkey approves the exact transfer to 1Click's deposit address. */
 const TOPUP: { key: string; id: string; label: string; decimals: number; family: 'evm' | 'sol' | 'near'; chain?: number; token?: string; rpc?: string; explorer?: string }[] = [
   { key: 'base-usdc', id: 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near', label: 'USDC · Base', decimals: 6, family: 'evm', chain: 8453, token: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', rpc: 'https://mainnet.base.org', explorer: 'https://basescan.org/tx/' },
   { key: 'base-eth', id: 'nep141:base.omft.near', label: 'ETH · Base', decimals: 18, family: 'evm', chain: 8453, rpc: 'https://mainnet.base.org', explorer: 'https://basescan.org/tx/' },
@@ -2086,50 +2272,100 @@ const TOPUP: { key: string; id: string; label: string; decimals: number; family:
   { key: 'wnear', id: 'nep141:wrap.near', label: 'wNEAR · NEAR', decimals: 24, family: 'near' },
 ];
 
+/** Top up (the TopUp board): your own funds to your own address on another chain. */
 function topupCard() {
-  const form = document.getElementById('topup') as HTMLFormElement | null;
-  if (!form) return;
-  const out = document.getElementById('topup-out')!;
+  const box = document.getElementById('topup-screen');
+  if (!box) return;
   // A testnet account has no NEAR account on mainnet to be paid.
+  const froms = TOPUP.filter((a) => a.rpc);
   const dests = TOPUP.filter((a) => a.family !== 'near' || cfg.chain_id === 'mainnet');
-  (form.elements.namedItem('from') as HTMLSelectElement).innerHTML = TOPUP.filter((a) => a.rpc).map((a) => `<option value="${a.key}">${esc(a.label)}</option>`).join('');
-  (form.elements.namedItem('to') as HTMLSelectElement).innerHTML = dests.map((a) => `<option value="${a.key}">${esc(a.label)}</option>`).join('');
-  (form.elements.namedItem('to') as HTMLSelectElement).value = 'sol';
   const own = (a: (typeof TOPUP)[number]) => (a.family === 'evm' ? evmAddr : a.family === 'sol' ? solana.address : wallet);
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const f = new FormData(form);
-    const from = TOPUP.find((a) => a.key === f.get('from'))!;
-    const to = TOPUP.find((a) => a.key === f.get('to'))!;
-    try {
-      if (from.id === to.id) throw new Error('Pick two different assets');
-      if (!own(from) || !own(to)) throw new Error('Your addresses are still loading. Try again in a moment.');
-      out.innerHTML = '<span class="muted">Asking NEAR Intents…</span>';
-      const r = await fetch(`${RELAYER}/intents/deposit-quote`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ from: from.id, to: to.id, amount: toUnits(String(f.get('amount')), from.decimals), refund_to: own(from), recipient: own(to) }),
-        signal: AbortSignal.timeout(30000),
-      });
-      const q = await r.json();
-      if (!r.ok) throw new Error(/liquidity/i.test(q.error ?? '') ? 'No solver is quoting this pair right now. Try another.' : q.error ?? 'No quote');
-      const usd = (v: string) => (v ? ` ($${Number(v).toFixed(2)})` : '');
-      out.innerHTML = `<div class="row between"><span>You'd get</span><b>${esc(q.amount_out)} ${esc(to.label)}${esc(usd(q.amount_out_usd))}</b></div>
-        <div class="row between muted"><span>For</span><span>${esc(fmtUnits(BigInt(q.amount_in), from.decimals, Math.min(8, from.decimals)))} ${esc(from.label)}${esc(usd(q.amount_in_usd))}</span></div>
-        <div class="row between muted"><span>Paid to</span><span class="mono">${esc(short(own(to)))} (you)</span></div>
-        <div class="row between muted"><span>Time</span><span>about ${esc(q.time_estimate_s)} s</span></div>
-        <div class="row end"><button type="button" class="primary" id="topup-go">Deposit with passkey</button></div>
-        <div id="topup-status"></div>`;
-      document.getElementById('topup-go')!.onclick = () => topupDeposit(from, q).catch((e) => (document.getElementById('topup-status')!.innerHTML = `<span class="error">${esc((e as Error).message ?? e)}</span>`));
-    } catch (e) {
-      out.innerHTML = `<span class="error">${esc((e as Error).message ?? e)}</span>`;
-    }
+  const GAS: Record<string, string> = { Solana: 'sol', Base: 'base-eth', Arbitrum: 'arb-eth', Ethereum: 'eth', NEAR: 'wnear' };
+  let fromKey = 'base-usdc';
+  let toKey = 'sol';
+  let facts: [string, string][] = [];
+  let toAmount = '0';
+  let quoted: { deposit_address: string; amount_in: string } | null = null;
+  const draw = () => {
+    const amount = (document.querySelector('#topup [name="amount"]') as HTMLInputElement | null)?.value ?? '';
+    const a = TOPUP.find((x) => x.key === fromKey)!;
+    const b = TOPUP.find((x) => x.key === toKey)!;
+    const [aSym, aChain] = a.label.split(' · ');
+    const [bSym, bChain] = b.label.split(' · ');
+    const opts = (list: typeof TOPUP, sel: string) => list.map((x) => `<option value="${x.key}"${x.key === sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+    const to = own(b);
+    const rows: [string, string][] = facts.length ? facts : [['Paid to', to ? `${short(to)} (you)` : '…'], ["If it can't happen", `Refunded to you on ${aChain}`], ['Time', 'About 30 s, via NEAR Intents']];
+    box.innerHTML = SCREENS.TopUp({
+      gas: Object.keys(GAS).filter((g) => dests.some((d) => d.key === GAS[g])).map((label) => ({ label, ...chipStyle(GAS[label] === toKey) })),
+      fromLabel: `From · your ${aChain} address`, fromBal: '', amount, fromTint: coinTint(aSym), fromBadge: aSym[0], fromSym: a.label,
+      fromSelectHtml: `<select name="from" aria-label="From your address on" ${SEL}>${opts(froms, fromKey)}</select>`,
+      toLabel: `To · your ${bChain} address${to ? ` ${short(to)}` : ''}`, toBal: '', toAmount, toTint: coinTint(bSym), toBadge: bSym[0], toSym: b.label,
+      toSelectHtml: `<select name="to" aria-label="To your address on" ${SEL}>${opts(dests, toKey)}</select>`,
+      facts: rows.map(([k, v], i) => ({ k, v, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0' })),
+      submitLabel: quoted ? 'Deposit with passkey' : 'Get quote',
+      noteHtml: `Your passkey approves the exact transfer. These are real mainnet funds.<span id="topup-status" style="display: block"></span>`,
+    });
+    const f = document.getElementById('topup') as HTMLFormElement;
+    const reset = () => {
+      quoted = null;
+      facts = [];
+      toAmount = '0';
+      draw();
+    };
+    (f.elements.namedItem('from') as HTMLSelectElement).onchange = (e) => {
+      fromKey = (e.target as HTMLSelectElement).value;
+      reset();
+    };
+    (f.elements.namedItem('to') as HTMLSelectElement).onchange = (e) => {
+      toKey = (e.target as HTMLSelectElement).value;
+      reset();
+    };
+    (f.elements.namedItem('amount') as HTMLInputElement).oninput = () => {
+      if (quoted) {
+        quoted = null;
+        facts = [];
+        f.querySelector('button[type="submit"]')!.textContent = 'Get quote';
+      }
+    };
+    box.querySelectorAll<HTMLElement>('[data-gas]').forEach((c) => (c.onclick = () => {
+      toKey = GAS[c.dataset.gas!];
+      reset();
+    }));
+    const st = () => document.getElementById('topup-status')!;
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const a = TOPUP.find((x) => x.key === fromKey)!;
+      const b = TOPUP.find((x) => x.key === toKey)!;
+      try {
+        if (quoted) return await topupDeposit(a, quoted);
+        if (a.id === b.id) throw new Error('Pick two different assets');
+        if (!own(a) || !own(b)) throw new Error('Your addresses are still loading. Try again in a moment.');
+        st().textContent = 'Asking NEAR Intents…';
+        const r = await fetch(`${RELAYER}/intents/deposit-quote`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ from: a.id, to: b.id, amount: toUnits(String(new FormData(f).get('amount')), a.decimals), refund_to: own(a), recipient: own(b) }),
+          signal: AbortSignal.timeout(30000),
+        });
+        const q = await r.json();
+        if (!r.ok) throw new Error(/liquidity/i.test(q.error ?? '') ? 'No solver is quoting this pair right now. Try another.' : q.error ?? 'No quote');
+        const usd = (v: string) => (v ? ` ($${Number(v).toFixed(2)})` : '');
+        quoted = q;
+        toAmount = q.amount_out;
+        facts = [
+          ['For', `${fmtUnits(BigInt(q.amount_in), a.decimals, Math.min(8, a.decimals))} ${a.label}${usd(q.amount_in_usd)}`],
+          ['Paid to', `${short(own(b))} (you)`],
+          ["If it can't happen", `Refunded to you on ${a.label.split(' · ')[1]}`],
+          ['Time', `About ${q.time_estimate_s} s, via NEAR Intents`],
+        ];
+        draw();
+      } catch (e) {
+        st().innerHTML = `<span style="color: var(--mv-warning)">${esc((e as Error).message ?? e)}</span>`;
+      }
+    };
   };
+  draw();
 }
-
-/** The owner's deposit: the passkey approves the exact transfer of the quoted
- *  amount to 1Click's deposit address; the page broadcasts it, tells 1Click,
- *  and follows the swap. */
 async function topupDeposit(from: (typeof TOPUP)[number], q: { deposit_address: string; amount_in: string }) {
   const st = document.getElementById('topup-status')!;
   const rpc = from.rpc!;
@@ -2180,142 +2416,48 @@ async function dashboard() {
   loadPrices();
   render(`
     <div id="status" class="status notice"></div>
-    <section class="view" data-view="home">
-      <div class="home-top">
-        <div class="acct-pill"><span class="avatar" aria-hidden="true">M</span><span class="acct-text"><span class="acct-name" id="acct-name">${esc(short(wallet))}</span><span class="small muted">Passkey account</span></span><button type="button" class="copy-ic" id="acct-copy" aria-label="Copy your address">${COPY_ICON}</button></div>
-        <div class="top-btns"><button type="button" class="icon-btn" id="scan-btn" aria-label="Scan a QR code">${SCAN_ICON}</button><a class="icon-btn" href="#/activity" aria-label="Activity">${CLOCK_ICON}</a></div>
-      </div>
-      <section class="hero-bal">
-        <div class="eyebrow">All chains · ${esc(cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet')}</div>
-        <div class="hero-num" id="hero-num">${cfg.chain_id === 'mainnet' ? '…' : `${all.length} chains`}</div>
-        <div class="small muted" id="hero-sub">${cfg.chain_id === 'mainnet' ? '' : 'Test coins have no value'}</div>
-      </section>
-      <nav class="quick" aria-label="Actions">
-        <button type="button" class="quick-btn primary-q" data-pick="add">${Q_ICONS.add}<span>Add funds</span></button>
-        <button type="button" class="quick-btn" data-pick="receive">${Q_ICONS.receive}<span>Receive</span></button>
-        <button type="button" class="quick-btn" data-pick="send">${Q_ICONS.send}<span>Send</span></button>
-        <a class="quick-btn" href="#/swap">${Q_ICONS.swap}<span>Swap</span></a>
-      </nav>
+    <section class="view screen" data-view="home" id="home-screen"></section>
+    <div hidden id="home-parts">
       <a class="card alert" id="pending-alert" href="#/agents" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
       <section class="card" id="move-card" hidden>
         <h2>Update available</h2>
         <p class="small">A newer Marvii extension gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
         <div class="row end"><button class="primary" id="move">Update with passkey</button></div>
       </section>
-      <div class="row between"><h2 class="list-head">Your assets</h2><a class="by-chain" href="#/bychain">By chain</a></div>
-      <section class="card asset-list" id="asset-list"><p class="muted small">Loading…</p></section>
-    </section>
-    <section class="view" data-view="bychain">
-      ${navHead('#/', 'By chain', '<span id="bychain-total"></span>')}
-      <div id="bychain-list" class="grid-gap"></div>
-      <p class="small muted">Your address on every chain comes from your passkey's account, so it's there before you use it. Chains with nothing in them are listed under Assets.</p>
-    </section>
-    <section class="view" data-view="activity">
-      ${navHead('#/', 'Activity')}
-      <div class="kinds" id="act-chains"></div>
-      <div id="act-list" class="act-list"><p class="muted small">Loading…</p></div>
-    </section>
+    </div>
+    <section class="view screen" data-view="bychain" id="bychain-screen"></section>
+    <section class="view screen" data-view="receive" id="receive-screen"></section>
+    <section class="view screen" data-view="add" id="add-screen"></section>
+    <section class="view screen" data-view="activity" id="activity-screen"></section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
-    <section class="view" data-view="swap">
-      <div class="page-head"><h1>Swap</h1></div>
-      <div class="row between sub-row"><span class="muted">Tokens you hold in NEAR Intents</span><a href="#/topup">Top up a chain</a></div>
-      <section id="swap-card">
-        <form id="swap" class="swap-form">
-          <div class="swap-side">
-            <div class="side-label">You pay</div>
-            <div class="side-row"><input name="amount" required inputmode="decimal" placeholder="0" aria-label="Amount"><select name="from" aria-label="You pay"></select></div>
-          </div>
-          <button type="button" class="flip" data-flip="swap" aria-label="Switch">↓</button>
-          <div class="swap-side">
-            <div class="side-label">You receive</div>
-            <div class="side-row"><span class="side-out" id="swap-recv">0</span><select name="to" aria-label="You receive"></select></div>
-          </div>
-          <div id="swap-out" class="small quote-out"></div>
-          <button class="primary wide">Get quote</button>
-        </form>
-        <p class="muted small">Live prices from NEAR Intents' solvers. Quote only for now: it swaps balances already held in NEAR Intents by this account. To move funds between chains, use <a href="#/topup">Top up another chain</a>.</p>
-      </section>
+    <section class="view screen" data-view="swap" id="swap-screen"></section>
+    <section class="view screen" data-view="topup" id="topup-screen"></section>
+    <section class="view screen" data-view="agents"><div id="perm-screen"></div>
+      <div class="perm-extras">
+        <section class="card" id="queued-card" hidden>
+          <h2>Queued</h2>
+          <p class="muted small">New recipients or contracts an agent asked for. Each runs only after its wait, unless you cancel it.</p>
+          <ul id="queued" class="list"></ul>
+        </section>
+      </div>
     </section>
-    <section class="view" data-view="topup">
-      ${navHead('#/swap', 'Top up a chain', '<span class="pill">Mainnet</span>')}
-      <section id="topup-card">
-        <form id="topup" class="swap-form">
-          <div class="swap-side">
-            <div class="side-label">From your address on</div>
-            <div class="side-row"><input name="amount" required inputmode="decimal" placeholder="0" aria-label="Amount"><select name="from" aria-label="From your address on"></select></div>
-          </div>
-          <button type="button" class="flip" data-flip="topup" aria-label="Switch">↓</button>
-          <div class="swap-side">
-            <div class="side-label">To your address on</div>
-            <div class="side-row"><select name="to" aria-label="To your address on"></select></div>
-          </div>
-          <div id="topup-out" class="small quote-out"></div>
-          <button class="primary wide">Get quote</button>
-        </form>
-        <p class="muted small">Moves your own funds between chains: 1Click's solvers pay your own address on the other chain, and refund your own address if it can't happen. Agents can do this too, and the extension checks 1Click's signed quote before it signs. These are real mainnet funds: your EVM and Solana addresses are the same on mainnet.</p>
-      </section>
+    <section class="view screen" data-view="agent" id="agent-detail"></section>
+    <section class="view screen" data-view="search"><div id="search-screen"></div>
+      <details class="small dev-note"><summary>Building an agent?</summary>
+        <p>Use <span class="mono">@replico-labs/marvii-sdk</span> (in <span class="mono">near/sdk</span>): make a session key inside Marvii's OutLayer module (TEE), send the owner a permission link, wait for their approval, then act. Every action is checked by Marvii's extension on NEAR before Chain Signatures sign it. This page approves only keys made inside that module; it checks the run on NEAR. Paste a permission link into the search box to open it.</p>
+        <p>Testing without the SDK? <button type="button" class="secondary small-btn" id="add">Add a key by hand</button></p>
+      </details>
     </section>
-    <section class="view" data-view="agents">
-      <div class="page-head"><h1>Permissions</h1><a class="pill-btn" href="#/search">+ New</a></div>
-      <p class="muted small intro">What each agent and app may do without asking you. Your passkey stays the owner, and NEAR checks every request against these limits.</p>
-      <section class="card wait-card" id="pending-card" hidden>
-        <div class="wait-label">${CLOCK_ICON}Waiting for you</div>
-        <p class="muted small">Requests outside an agent's limits. Nothing happens unless you approve.</p>
-        <ul id="pending" class="list"></ul>
-      </section>
-      <section class="card" id="queued-card" hidden>
-        <h2>Queued</h2>
-        <p class="muted small">New recipients or contracts an agent asked for. Each runs only after its wait, unless you cancel it.</p>
-        <ul id="queued" class="list"></ul>
-      </section>
-      <div class="sec-label">Active</div>
-      <ul id="sessions" class="agent-list"><li class="muted">Loading…</li></ul>
-      <div class="sec-label" id="ended-label" hidden>Ended</div>
-      <ul id="sessions-ended" class="agent-list"></ul>
-    </section>
-    <section class="view" data-view="agent"><div id="agent-detail"></div></section>
-    ${searchViewTop()}
-      <section class="card">
-        <h2>Connect with a link</h2>
-        <p class="muted small">Apps and agents ask for access with a permission link. Open it here and you'll see exactly what they ask for before your passkey approves anything.</p>
-        <form class="row" id="connect-paste"><input name="link" class="mono" placeholder="${esc(location.origin)}/#/connect?r=…" required><button class="secondary">Open</button></form>
-        <details class="small"><summary>Building an agent?</summary>
-          <p>Use <span class="mono">@replico-labs/marvii-sdk</span> (in <span class="mono">near/sdk</span>): make a session key inside Marvii's OutLayer module (TEE), send the owner a permission link, wait for their approval, then act. Every action is checked by Marvii's extension on NEAR before Chain Signatures sign it. This page approves only keys made inside that module; it checks the run on NEAR.</p>
-          <p>Testing without the SDK? <button type="button" class="secondary small-btn" id="add">Add a key by hand</button></p>
-          <pre class="mono small">const signer = new OutLayerSigner({ moduleUrl, moduleHash, operator });
-const publicKey = await signer.getPublicKey();
-const link = permissionLink({ publicKey, keyProof: signer.keyProof, keyId: 'my-agent',
-  app: { name: 'My agent' },
-  grant: { near_venues: [{ receiver_id: 'wrap.testnet', method: 'near_deposit' }],
-           caps: [{ asset: 'near', daily: '50000000000000000000000' }] } });
-const { wallet } = await waitForApproval({ publicKey });
-await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(…));</pre>
-        </details>
-      </section>
-    </section>
-    ${proteanView()}
     ${protocolViews()}
     <div id="modal"></div>
     ${tabBar()}`);
   route();
   searchInit();
-  proteanInit();
-  document.getElementById('scan-btn')!.onclick = scanSheet;
-  document.getElementById('acct-copy')!.onclick = (ev) => {
-    const b = ev.currentTarget as HTMLElement;
-    navigator.clipboard?.writeText(deposits['chain-near']?.name ?? wallet).catch(() => {});
-    b.classList.add('copied');
-    setTimeout(() => b.classList.remove('copied'), 1200);
-  };
+  mockupScreens();
+  renderAssets();
+  drawPerms();
+  renderProtocols([]);
   document.getElementById('add')!.onclick = grantForm;
-  (document.getElementById('connect-paste') as HTMLFormElement).onsubmit = (ev) => {
-    ev.preventDefault();
-    const raw = String(new FormData(ev.target as HTMLFormElement).get('link') ?? '').trim();
-    const m = raw.match(/#\/connect\?r=[A-Za-z0-9_-]+$/);
-    if (!m) return status('That isn\'t a Marvii permission link.', 'error');
-    location.hash = m[0];
-    connectFromLink().catch((e) => status(`That permission link can't be used: ${(e as Error).message ?? e}`, 'error'));
-  };
   connectFromLink().catch((e) => status(`That permission link can't be used: ${(e as Error).message ?? e}`, 'error'));
   swapCard();
   topupCard();
@@ -2345,7 +2487,9 @@ await new MarviiAgent({ wallet, keyId: 'my-agent', signer }).execute(nearCall(�
       activityChain = ac.dataset.actChain!;
       drawActivity();
     }
+    if ((e.target as HTMLElement).closest('a[data-deposit], a[data-send], a[data-off], a[href="#"]')) e.preventDefault();
     const pick = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]');
+    if (pick) e.preventDefault();
     if (pick) pickSheet(pick.dataset.pick as 'add' | 'receive' | 'send');
     const dep = (e.target as HTMLElement).closest<HTMLElement>('[data-deposit]');
     if (dep) depositSheet(dep.dataset.deposit!);
@@ -2476,42 +2620,18 @@ function explainEvm(d: EvmDescribed): string {
   }
 }
 
+/** Requests outside an agent's limits, waiting for the owner. */
+let pendingItems: Pending[] = [];
 async function loadPending() {
-  const items = (await relayer<Pending[]>(`/pending?wallet=${encodeURIComponent(wallet)}`).catch(() => [] as Pending[])).filter((p) => p.status === 'pending');
-  const card = document.getElementById('pending-card')!;
-  card.hidden = !items.length;
+  pendingItems = (await relayer<Pending[]>(`/pending?wallet=${encodeURIComponent(wallet)}`).catch(() => [] as Pending[])).filter((p) => p.status === 'pending');
+  const items = pendingItems;
   const alert = document.getElementById('pending-alert');
   if (alert) {
     alert.hidden = !items.length;
     document.getElementById('pending-alert-text')!.textContent = `${items.length} request${items.length === 1 ? '' : 's'} from your agents need${items.length === 1 ? 's' : ''} your approval.`;
   }
-  const ul = document.getElementById('pending')!;
-  ul.innerHTML = items
-    .map((p) => {
-      let words: string;
-      try {
-        words = explainEvm(JSON.parse(core.describe_evm_tx(JSON.stringify(p.tx))));
-      } catch (e) {
-        words = `<span class="error">Can't decode: ${esc((e as Error).message ?? e)}</span>`;
-      }
-      return `<li><div>${words}</div><div class="small muted">Agent ${esc(p.key_id)} · refused: ${esc(p.reason)}</div>
-        <div class="row"><button class="primary small-btn" data-approve="${p.id}">Review</button><button class="secondary small-btn" data-reject="${p.id}">Reject</button></div></li>`;
-    })
-    .join('');
-  ul.querySelectorAll<HTMLButtonElement>('[data-approve]').forEach((b) => {
-    b.onclick = () => {
-      const p = items.find((i) => i.id === Number(b.dataset.approve))!;
-      const tx = JSON.stringify(p.tx);
-      const msg = core.owner_evm_sign_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.signer, tx);
-      confirm(msg, { pendingId: p.id, tx });
-    };
-  });
-  ul.querySelectorAll<HTMLButtonElement>('[data-reject]').forEach((b) => {
-    b.onclick = async () => {
-      await relayer(`/pending/${b.dataset.reject}/reject`, {});
-      await loadPending();
-    };
-  });
+  drawPerms();
+  renderProtocols([]);
 }
 
 /** A cap without "a day", for lists already headed "Daily limits" ("50 USDC on Base"). */
@@ -2520,47 +2640,10 @@ function capShort(c: { asset: string; daily: string }): string {
   if (kind === 'evm' && token) return `${amount(Number(chain), token, c.daily)} on ${esc(chainName(Number(chain)))}`;
   return capWords(c.asset, c.daily);
 }
-/** A daily cap in words ("50 USDC a day on Base"). */
-function capText(c: { asset: string; daily: string }): string {
-  const [kind, chain, token] = c.asset.split(':');
-  if (kind === 'evm' && token) return `${amount(Number(chain), token, c.daily)} a day on ${esc(chainName(Number(chain)))}`;
-  return `${capWords(c.asset, c.daily)} a day`;
-}
 
 /** The sessions, as the extension's index has them: kept for the agent page. */
 let sessionRows: [string, Session][] = [];
 const isLive = (s: Session, now = Date.now()) => !s.revoked && now < s.grant.expires_at_ms && now < s.last_used_ms + s.grant.inactivity_ms;
-/** Everything a grant allows, in full (the agent page's Details). */
-function grantVenues(g: Session['grant']): string[] {
-  return [
-    ...g.evm_venues.map((v) => `${esc(fnName(v.selector))} on ${named(v.chain_id, v.to)}, ${esc(chainName(v.chain_id))}`),
-    ...g.near_venues.map((v) => `${esc(v.receiver_id)}.${esc(v.method)}`),
-    ...(g.hl_markets ?? []).map((m) => `Hyperliquid ${esc(hlName(m.asset))} up to ${esc(m.max_leverage)}x`),
-    ...((g as any).utxo ?? []).map((u: any) => `payments on ${esc(PAY_NAMES[u.chain] ?? u.chain)} to ${u.recipients.map((r: string) => esc(short(utxoAddr(u.chain, r)))).join(', ') || 'no one'}`),
-    ...grantChains(g as any),
-  ];
-}
-/** One agent as a tile: name, when it was used, a few of its rules and limits. */
-function agentTile(k: string, s: Session, rules: [string, string][], caps: string[]): string {
-  const now = Date.now();
-  const live = isLive(s, now);
-  const days = Math.max(1, Math.ceil((s.grant.expires_at_ms - now) / 86_400_000));
-  const state = s.revoked ? 'revoked' : !live ? 'expired' : `ends in ${days} day${days === 1 ? '' : 's'}`;
-  const chips = [
-    ...rules.slice(0, 2).map(([what]) => `<span class="chip">${esc(what)}</span>`),
-    ...caps.slice(0, 1).map((c) => `<span class="chip">${limitText(c)}</span>`),
-    rules.length + caps.length > 3 ? `<span class="chip more">+${rules.length - 2 + Math.max(0, caps.length - 1)} more</span>` : '',
-    `<span class="chip${live ? '' : ' bad'}">${state}</span>`,
-  ];
-  const label = s.grant.label || 'Agent';
-  return `<li class="agent-tile${live ? '' : ' ended'}">
-    <div class="agent-top">
-      <a class="agent-link" href="#/agent?k=${encodeURIComponent(k)}"><span class="proto-badge" style="--h:${(label.charCodeAt(0) * 47) % 360}">${esc(label[0].toUpperCase())}</span><span class="grow"><b>${esc(label)} ›</b><span class="small muted">Agent · ${s.nonce ? `used ${ago(s.last_used_ms)}` : 'not used yet'}</span></span></a>
-      ${live ? `<button type="button" class="link-danger" data-revoke="${esc(k)}">Revoke</button>` : ''}
-    </div>
-    <div class="chips">${chips.join('')}</div>
-  </li>`;
-}
 function revokeButtons(root: ParentNode) {
   root.querySelectorAll<HTMLButtonElement>('[data-revoke]').forEach((b) => {
     b.onclick = () => confirm(core.call_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.extension, 'revoke_session', JSON.stringify({ key_id: b.dataset.revoke! }), '0', 20n));
@@ -2568,63 +2651,108 @@ function revokeButtons(root: ParentNode) {
 }
 
 async function loadSessions() {
-  const ul = document.getElementById('sessions')!;
-  const ended = document.getElementById('sessions-ended')!;
   // Read from the extension's index: what the chain says, not this browser.
-  const rows = await view<[string, Session][]>(cfg.extension, 'list_sessions', { wallet }).catch(() => [] as [string, Session][]);
-  sessionRows = rows;
-  renderProtocols(rows);
-  const now = Date.now();
-  const tile = ([k, s]: [string, Session]) => agentTile(k, s, grantRules(s.grant), s.grant.caps.map((c) => capShort(c).replace(/<\/?b>/g, '')));
-  const live = rows.filter(([, s]) => isLive(s, now));
-  const old = rows.filter(([, s]) => !isLive(s, now));
-  ul.innerHTML = live.length ? live.map(tile).join('') : `<li class="muted small">${rows.length ? 'No active agents.' : 'No agents yet. Connect one from Search with its permission link.'}</li>`;
-  ended.innerHTML = old.map(tile).join('');
-  document.getElementById('ended-label')!.hidden = !old.length;
-  revokeButtons(ul);
+  sessionRows = await view<[string, Session][]>(cfg.extension, 'list_sessions', { wallet }).catch(() => [] as [string, Session][]);
+  sessionsLoaded = true;
+  renderProtocols(sessionRows);
+  drawPerms();
+  renderProtocols([]);
   if (document.querySelector('.view.on')?.getAttribute('data-view') === 'agent') renderAgent();
 }
+let sessionsLoaded = false;
 
-/** One agent's page: what it may do without asking, what it must ask, what it never can. */
+const TILE_TINTS = ['var(--mv-iris)', 'var(--mv-sky)', 'var(--mv-success)', 'var(--mv-brass)', 'var(--mv-coral)', 'var(--mv-ink)'];
+const nameTint = (n: string) => TILE_TINTS[[...n].reduce((x, c) => x + c.charCodeAt(0), 0) % TILE_TINTS.length];
+const plain = (html: string) => html.replace(/<[^>]+>/g, '');
+/** One agent as the Permissions board's card data. */
+function grantCard([k, s]: [string, Session], only?: string, caps?: string[]) {
+  const now = Date.now();
+  const live = isLive(s, now);
+  const days = Math.max(1, Math.ceil((s.grant.expires_at_ms - now) / 86_400_000));
+  const rules = grantRules(s.grant, only);
+  const cs = caps ?? s.grant.caps.map((c) => plain(capShort(c)));
+  const label = s.grant.label || 'Agent';
+  return {
+    href: `#/agent?k=${encodeURIComponent(k)}`, revokeHref: location.hash || '#/agents', revokeAttrHtml: live ? `data-revoke="${esc(k)}"` : 'data-gone',
+    badge: label[0].toUpperCase(), tint: nameTint(label), name: label, kind: 'Agent', used: s.nonce ? ago(s.last_used_ms) : 'not yet',
+    limits: [...rules.slice(0, 2).map(([what]) => what), ...cs.slice(0, 1).map((c) => plain(limitText(c))), s.revoked ? 'revoked' : !live ? 'expired' : `ends in ${days} day${days === 1 ? '' : 's'}`],
+  };
+}
+
+/** Permissions (the Permissions board): requests waiting, then each agent. */
+function drawPerms() {
+  const box = document.getElementById('perm-screen');
+  if (!box) return;
+  const now = Date.now();
+  const live = sessionRows.filter(([, s]) => isLive(s, now));
+  const old = sessionRows.filter(([, s]) => !isLive(s, now));
+  const waits = pendingItems.map((p) => {
+    let words: string;
+    try {
+      words = explainEvm(JSON.parse(core.describe_evm_tx(JSON.stringify(p.tx))));
+    } catch (e) {
+      words = `Can't decode: ${esc((e as Error).message ?? e)}`;
+    }
+    return { titleHtml: words, note: `Agent ${p.key_id} · ${p.reason}`, href: '#/agents', reviewAttrHtml: `data-approve="${p.id}"`, id: p.id };
+  });
+  const empty = (t: string) => `<p style="margin: 0 4px; color: var(--mv-ink2); font-size: 14px">${t}</p>`;
+  box.innerHTML = SCREENS.Permissions({
+    newHref: '#/search', waits, grants: live.map((r) => grantCard(r)),
+    emptyHtml: live.length ? '' : empty(!sessionsLoaded ? 'Loading…' : sessionRows.length ? 'No active agents.' : 'No agents yet. Open an agent\'s permission link in Search.'),
+  });
+  if (old.length) {
+    const t = document.createElement('div');
+    t.innerHTML = SCREENS.Permissions({ newHref: '', waits: [], grants: old.map((r) => grantCard(r)), emptyHtml: '' });
+    const label = t.querySelector('#grants-label')!;
+    label.textContent = 'Ended';
+    label.removeAttribute('id');
+    const list = t.querySelector('#grant-list')!;
+    list.removeAttribute('id');
+    box.append(label, list);
+  }
+  revokeButtons(box);
+  box.querySelectorAll<HTMLElement>('[data-approve]').forEach((b) => {
+    b.onclick = (e) => {
+      e.preventDefault();
+      const p = pendingItems.find((i) => i.id === Number(b.dataset.approve))!;
+      const tx = JSON.stringify(p.tx);
+      confirm(core.owner_evm_sign_message(cfg.chain_id, wallet, nonce(), createdAt(), cfg.signer, tx), { pendingId: p.id, tx });
+    };
+  });
+  box.querySelectorAll<HTMLElement>('[data-reject]').forEach((b) => {
+    b.onclick = async () => {
+      await relayer(`/pending/${b.dataset.reject}/reject`, {});
+      await loadPending();
+    };
+  });
+}
+
+/** One agent's page (the PermDetail board): what it may do without asking, what it must ask, what it never can. */
 function renderAgent() {
   const el = document.getElementById('agent-detail');
   if (!el) return;
   const k = new URLSearchParams(location.hash.split('?')[1] ?? '').get('k') ?? '';
   const row = sessionRows.find(([x]) => x === k);
   if (!row) {
-    el.innerHTML = `${navHead('#/agents', 'Agent')}<p class="muted">${sessionRows.length ? 'No agent with that key.' : 'Loading…'}</p>`;
+    el.innerHTML = `${navHead('#/agents', 'Agent')}<p class="muted">${sessionsLoaded ? 'No agent with that key.' : 'Loading…'}</p>`;
     return;
   }
   const s = row[1];
   const g = s.grant;
   const live = isLive(s);
-  const state = s.revoked ? '<span class="pill bad">Revoked</span>' : live ? '<span class="live-dot">Active</span>' : '<span class="pill bad">Expired</span>';
   const rules = grantRules(g);
-  const caps = g.caps.map((c) => capShort(c).replace(/<\/?b>/g, ''));
-  const venues = grantVenues(g);
-  el.innerHTML = `${navHead('#/agents', esc(g.label || 'Agent'), state)}
-    <div class="grid-gap">
-      <section class="card spent-card">
-        <div class="row between"><span class="muted">Spent today</span><b id="spent-num">${caps.length ? '…' : 'No spending allowed'}</b></div>
-        ${caps.length ? '<div class="bar"><span id="spent-bar"></span></div>' : ''}
-        <div class="small muted">Ends ${esc(dayText(g.expires_at_ms))} · stops after ${Math.round(g.inactivity_ms / 86_400_000)} days unused · ${s.nonce ? `used ${ago(s.last_used_ms)}` : 'not used yet'}</div>
-      </section>
-      <div class="sec-label">Without asking you</div>
-      <section class="card perm-list">
-        ${rules.map(([what, where]) => `<div><b>${esc(what)}</b>${where ? `<span class="small muted">${esc(where)}</span>` : ''}</div>`).join('') || '<div class="muted">Nothing</div>'}
-        ${caps.map((c) => `<div><b>${limitText(c)}</b><span class="small muted">Daily limit, reset at midnight UTC</span></div>`).join('')}
-      </section>
-      <div class="sec-label">Asks you first</div>
-      <p class="perm-text">Anything over its daily limits, sending to an address you didn't list, and any other app or chain. You approve it with your passkey, or it doesn't happen.</p>
-      <div class="sec-label">Never</div>
-      <p class="perm-text">Change your passkey, your recovery or your wallet's code, or give itself more permissions.</p>
-      <details class="more"><summary>Details</summary>
-        <div class="small muted break">Key ${esc(k)}</div>
-        <div class="small">May: ${venues.length ? fold(venues) : 'nothing'}</div>
-        <div class="small">Daily limits: ${caps.length ? fold(caps, 4) : 'no spending'}</div>
-      </details>
-      ${live ? `<button type="button" class="danger wide" data-revoke="${esc(k)}">Revoke</button>` : ''}
-    </div>`;
+  const caps = g.caps.map((c) => plain(capShort(c)));
+  const can = [...rules.map(([name, what]) => ({ name, what })), ...caps.map((c) => ({ name: plain(limitText(c)), what: 'Daily limit, reset at midnight UTC' }))];
+  if (!can.length) can.push({ name: 'Nothing', what: '' });
+  el.innerHTML = SCREENS.PermDetail({
+    name: g.label || 'Agent',
+    stateHtml: s.revoked ? '<span style="font-size: 13px; color: var(--mv-warning)">● Revoked</span>' : live ? '<span style="font-size: 13px; color: var(--mv-success)">● Active</span>' : '<span style="font-size: 13px; color: var(--mv-warning)">● Expired</span>',
+    spent: caps.length ? '…' : 'No spending allowed', barDisplay: caps.length ? 'block' : 'none', spentPct: '0%',
+    spentNote: `Resets at midnight UTC · ends ${dayText(g.expires_at_ms)} · ${s.nonce ? `used ${ago(s.last_used_ms)}` : 'not used yet'}`,
+    can: can.map((c, i) => ({ ...c, rule: i < can.length - 1 ? '1px solid var(--mv-line)' : '0' })),
+    pauseHref: location.hash, pauseAttrHtml: 'data-off title="Not available yet"', editHref: location.hash, editAttrHtml: 'data-off title="Not available yet"',
+    revokeHref: location.hash, revokeAttrHtml: live ? `data-revoke="${esc(k)}"` : 'data-gone',
+  });
   revokeButtons(el);
   if (!caps.length) return;
   Promise.all(g.caps.map((c) => view<string>(cfg.extension, 'spent_today', { wallet, key_id: k, asset: c.asset }).then((u) => [c, u] as const)))
@@ -2841,19 +2969,6 @@ const PROTOCOLS: Protocol[] = [
   { id: 'payments', name: 'Payments', chain: 'Other chains', about: 'Paying the recipients you list, on Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Zcash and Cardano. Change always comes back to you.', access: (g) => (g.utxo ?? []).map((u: any) => `${esc(PAY_NAMES[u.chain] ?? u.chain)} to ${u.recipients.map((r: string) => esc(short(utxoAddr(u.chain, r)))).join(', ') || 'no one'}`), caps: capsByPrefix('utxo:') },
 ];
 
-/** The protocols a grant opens, as chips, plus contracts no named protocol covers. */
-function protocolChips(g: any, max = Infinity): string {
-  const chips = PROTOCOLS.filter((p) => p.access(g).length).map((p) => `<span class="chip">${esc(p.name)}<small>${esc(p.chain)}</small></span>`);
-  const otherEvm = (g.evm_venues ?? []).filter((v: any) => !POOLS[`${v.chain_id}:${String(v.to).toLowerCase()}`]).length;
-  const otherNear = (g.near_venues ?? []).filter((v: any) => !/ref-finance|burrow|nearx/.test(v.receiver_id) && !String(v.method).startsWith('pool:')).length;
-  const otherTron = (g.tron?.venues ?? []).filter((v: any) => !TRON_NAMES[v.contract]).length;
-  if (otherEvm) chips.push(`<span class="chip">${otherEvm} other contract call${otherEvm === 1 ? '' : 's'}<small>EVM</small></span>`);
-  if (otherNear) chips.push(`<span class="chip">${otherNear} other contract call${otherNear === 1 ? '' : 's'}<small>NEAR</small></span>`);
-  if (otherTron) chips.push(`<span class="chip">${otherTron} other contract call${otherTron === 1 ? '' : 's'}<small>TRON</small></span>`);
-  if (!chips.length) return '<span class="muted">Nothing</span>';
-  const shown = chips.slice(0, max);
-  return `<div class="chips">${shown.join('')}${chips.length > shown.length ? `<span class="chip more">+${chips.length - shown.length} more</span>` : ''}</div>`;
-}
 /** Everyone a grant lets the agent pay directly, on any chain. */
 function payees(g: any): string[] {
   return [
@@ -2965,177 +3080,87 @@ const PROTOCOL_KIND: Record<string, string> = {
 };
 const KINDS = ['All', 'Lending', 'Swaps', 'Perps', 'Staking', 'NFTs', 'Prediction', 'Payments'];
 
-/** The Search view, left open for the "Connect with a link" card that follows it. */
-function searchViewTop(): string {
-  return `<section class="view" data-view="search">
-      <h1>Connect a protocol</h1>
-      <p class="muted small">Use a protocol yourself from this site, the extension or the app, or give an agent limited access to it.</p>
-      <label class="search-box">${TAB_ICONS.search}<span class="sr">Search protocols</span><input id="proto-q" type="search" placeholder="Search protocols or chains" autocomplete="off"></label>
-      <div class="kinds" id="proto-kinds">${KINDS.map((k, i) => `<button type="button" class="kind" data-kind="${k}" aria-pressed="${i === 0}">${k}</button>`).join('')}</div>
-      <div class="sec-label" id="proto-label">Popular</div>
-      <section class="card"><ul class="list protos" id="proto-list"></ul></section>`;
-}
+const KIND_TINTS = ['var(--mv-sky)', 'var(--mv-success)', 'var(--mv-brass)', 'var(--mv-iris)', 'var(--mv-ink)', 'var(--mv-coral)'];
+const chipStyle = (on: boolean) => (on ? { bg: 'var(--mv-ink)', color: 'var(--mv-paper)', border: 'var(--mv-ink)' } : { bg: 'transparent', color: 'var(--mv-ink)', border: 'var(--mv-line)' });
 
+/** Search (the Search board): protocols by kind, or a pasted permission link. */
 function searchInit() {
-  const q = document.getElementById('proto-q') as HTMLInputElement | null;
-  const list = document.getElementById('proto-list');
-  if (!q || !list) return;
+  const box = document.getElementById('search-screen');
+  if (!box) return;
   let kind = 'All';
-  const draw = () => {
-    const words = q.value.trim().toLowerCase();
+  let words = '';
+  const data = () => {
     const rows = PROTOCOLS.filter((p) => (kind === 'All' || PROTOCOL_KIND[p.id] === kind) && (!words || `${p.name} ${p.chain} ${PROTOCOL_KIND[p.id]}`.toLowerCase().includes(words)));
-    const lab = document.getElementById('proto-label');
-    if (lab) lab.textContent = words || kind !== 'All' ? `${rows.length} found` : 'Popular';
-    list.innerHTML = rows.length
-      ? rows.map((p) => `<li><a class="proto-row" href="#/p-${p.id}"><span class="proto-badge" style="--h:${(p.id.charCodeAt(0) * 47) % 360}">${esc(p.name[0])}</span><span class="grow"><b>${esc(p.name)}</b><span class="small muted">${esc(PROTOCOL_KIND[p.id] ?? '')} · ${esc(p.chain)}</span></span><span class="open">Open</span></a></li>`).join('')
-      : '<li class="muted">No protocol matches.</li>';
+    return {
+      label: words || kind !== 'All' ? `${rows.length} found` : 'Popular',
+      emptyHtml: rows.length ? '' : '<p style="margin: 14px 0; color: var(--mv-ink2); font-size: 14px">No protocol matches.</p>',
+      filters: KINDS.map((label) => ({ label, ...chipStyle(label === kind) })),
+      protocols: rows.map((p, i) => ({
+        badge: p.name[0], tint: KIND_TINTS[KINDS.indexOf(PROTOCOL_KIND[p.id] ?? 'All') % KIND_TINTS.length], name: p.name, what: PROTOCOL_KIND[p.id] ?? '', chain: p.chain,
+        href: `#/p-${p.id}`, rule: i < rows.length - 1 ? '1px solid var(--mv-line)' : '0',
+      })),
+    };
   };
-  q.oninput = draw;
-  document.getElementById('proto-kinds')!.onclick = (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-kind]');
-    if (!b) return;
-    kind = b.dataset.kind!;
-    document.querySelectorAll('#proto-kinds [data-kind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  box.innerHTML = SCREENS.Search(data());
+  const draw = () => {
+    const t = document.createElement('div');
+    t.innerHTML = SCREENS.Search(data());
+    for (const id of ['proto-kinds', 'proto-label', 'proto-list']) document.getElementById(id)!.innerHTML = t.querySelector(`#${id}`)!.innerHTML;
+  };
+  const q = document.getElementById('proto-q') as HTMLInputElement;
+  q.oninput = () => {
+    const link = q.value.trim().match(/#\/connect\?r=[A-Za-z0-9_-]+$/);
+    if (link) {
+      q.value = '';
+      location.hash = link[0];
+      connectFromLink().catch((e) => status(`That permission link can't be used: ${(e as Error).message ?? e}`, 'error'));
+      return;
+    }
+    words = q.value.trim().toLowerCase();
     draw();
   };
-  draw();
-}
-
-// ---- Protean: the agent. Models, chat and playbooks. The service that runs
-// them isn't live yet, so this view shows the setup and keeps playbook drafts
-// on this device only. Nothing here signs or grants anything. ----
-
-const PLAYBOOKS: { file: string; what: string; draft: string }[] = [
-  { file: 'VOTE.md', what: 'How you vote in your DAOs', draft: '# VOTE.md\n\n## DAOs\n- \n\n## How I vote\n- Yes on:\n- No on:\n- Abstain on:\n\n## Always ask me first\n- Anything that moves treasury funds or changes who controls the DAO\n' },
-  { file: 'PREDICT.md', what: 'Your prediction brain', draft: '# PREDICT.md\n\n## Markets I trade\n- \n\n## When to enter\n- \n\n## When to exit\n- \n\n## Size\n- At most _ USDC on one market\n' },
-  { file: 'PERPS.md', what: 'Perps algorithms and thesis', draft: '# PERPS.md\n\n## Markets and leverage\n- ETH up to 5x\n\n## Entries\n- \n\n## Exits and stops\n- \n' },
-  { file: 'SUBS.md', what: 'Who to pay, how much, how often', draft: '# SUBS.md\n\n| Recipient | Amount | Chain | How often |\n|---|---|---|---|\n|  |  |  |  |\n' },
-  { file: 'TRADE.md', what: 'Your investment thesis', draft: '# TRADE.md\n\n## What to look for\n- \n\n## When to buy\n- \n\n## When to sell\n- \n\n## NFTs\n- Never list below my floor\n' },
-  { file: 'LP.md', what: 'Your yield strategy', draft: '# LP.md\n\n## Where\n- Lend:\n- Stake:\n\n## Rules\n- Keep _ unlent on each chain\n- Borrow at most _% of what I supply\n' },
-  { file: 'BIZ.md', what: 'Treasury processes and schedules', draft: '# BIZ.md\n\n## Receive\n- \n\n## Convert\n- \n\n## Reserves per chain\n- \n\n## Pay\n- \n' },
-  { file: 'AUDIT.md', what: 'Read-only auditor and reports', draft: '# AUDIT.md\n\n## Inflows\n- \n\n## Outflows\n- \n\n## Reports\n- Monthly, quarterly, yearly\n\n## Flag\n- Any agent acting outside its playbook\n' },
-];
-const PB_KEY = (file: string) => `marvii-near:playbook:${file}`;
-const MODELS = [['Marvii Open', "Marvii's open-weight models, free"], ['ChatGPT', 'Your OpenAI API key'], ['Gemini', 'Your Google AI API key'], ['Claude', 'Your Anthropic API key'], ['Grok', 'Your xAI API key']];
-
-function proteanView(): string {
-  return `<section class="view" data-view="protean">
-      <div class="pt-head"><span class="pt-ic">${TAB_ICONS.protean}</span><span class="grow"><h1>Protean</h1><span class="small muted">Your agent · acts within your <a href="#/agents">permissions</a></span></span><a class="icon-btn" href="#/protean-files" aria-label="Playbooks">${FILE_ICON}</a></div>
-      <a class="model-pill" href="#/protean-models"><span class="avatar sm" aria-hidden="true">M</span><span class="grow"><b>Marvii Open</b> <span class="muted">· open-weight, free</span></span><span class="link">Change model ›</span></a>
-      <div class="chat">
-        <div class="bubble bot">Hi, I'm Protean. Tell me a job in plain words, like "every Monday, put half my idle USDC into the best stablecoin rate I'm allowed to use", and I'll save it as a playbook. I act only within the permissions you give me, and NEAR checks every action before anything is signed.</div>
-        <div class="bubble bot warn-bubble"><b>Not live yet.</b> The Protean service isn't running, so chat and turning playbooks on are off for now. You can write your playbooks today; drafts stay on this device.</div>
-        <div id="pb-cards"></div>
-      </div>
-      <div class="chat-dock">
-        <div class="chat-chips"><a class="chip-btn" href="#/protean-files">Playbooks</a><a class="chip-btn" href="#/protean-models">Models</a><a class="chip-btn" href="#/agents">Permissions</a></div>
-        <form class="chat-box" onsubmit="return false"><span class="plus" aria-hidden="true">+</span><input placeholder="Ask Protean to do a task" disabled aria-label="Message Protean"><button class="primary" disabled aria-label="Send">↑</button></form>
-      </div>
-    </section>
-    <section class="view" data-view="protean-models">
-      ${navHead('#/protean', 'Models')}
-      <p class="muted small intro">Pick the model Protean thinks with. Your files and chats go to the model you pick; wallet keys never do.</p>
-      <section class="card model-list">${MODELS.map(([n, w]) => `<div class="model-row"><span class="proto-badge" style="--h:${(n.charCodeAt(0) * 47) % 360}">${esc(n[0])}</span><span class="grow"><b>${esc(n)}</b><span class="small muted">${esc(w)}</span></span><button type="button" class="secondary small-btn" disabled>${n === 'Marvii Open' ? 'Use' : 'Connect'}</button></div>`).join('')}</section>
-      <p class="muted small">Connecting a model needs the Protean service, which isn't running yet.</p>
-    </section>
-    <section class="view" data-view="protean-files">
-      ${navHead('#/protean', 'Playbooks')}
-      <p class="muted small intro">Plain Markdown playbooks for the jobs Protean runs for you. Edit them yourself, or ask Protean to.</p>
-      <section class="card pb-list" id="pb-list"></section>
-      <p class="muted small">A playbook decides what Protean tries. Your permissions decide what it can do, checked on NEAR before anything is signed.</p>
-    </section>
-    <section class="view" data-view="protean-file"><div id="pb-edit"></div></section>`;
-}
-
-const readDraft = (file: string) => {
-  try {
-    return localStorage.getItem(PB_KEY(file));
-  } catch {
-    return null;
-  }
-};
-/** The playbook list and, in the chat, a card per saved draft. */
-function proteanInit() {
-  const list = document.getElementById('pb-list');
-  if (list) list.innerHTML = PLAYBOOKS.map((p) => `<a class="pb-row" href="#/protean-file?f=${encodeURIComponent(p.file)}"><span class="pb-ic">${FILE_ICON}</span><span class="grow"><b class="mono">${p.file}</b><span class="small muted">${esc(p.what)}</span></span><span class="small muted">${readDraft(p.file) ? 'Draft' : 'Off'} ›</span></a>`).join('');
-  const cards = document.getElementById('pb-cards');
-  if (cards) cards.innerHTML = PLAYBOOKS.filter((p) => readDraft(p.file)).map((p) => `<a class="pb-card" href="#/protean-file?f=${encodeURIComponent(p.file)}"><span class="row between"><span class="eyebrow">Playbook · ${p.file}</span><span class="eyebrow warn">Draft</span></span><b>${esc(p.what)}</b><span class="small muted">Saved on this device. <span class="link">Edit ›</span></span></a>`).join('');
-}
-/** One playbook: its Markdown, saved as a draft on this device. */
-function renderPlaybook() {
-  const el = document.getElementById('pb-edit');
-  if (!el) return;
-  const file = new URLSearchParams(location.hash.split('?')[1] ?? '').get('f') ?? '';
-  const p = PLAYBOOKS.find((x) => x.file === file);
-  if (!p) {
-    el.innerHTML = `${navHead('#/protean-files', 'Playbook')}<p class="muted">No playbook by that name.</p>`;
-    return;
-  }
-  const saved = readDraft(file);
-  el.innerHTML = `${navHead('#/protean-files', `<span class="mono">${p.file}</span>`, '<span class="pill">Off</span>')}
-    <div class="grid-gap">
-      <p class="muted small">${esc(p.what)}. Protean follows it once it's on, within your permissions.</p>
-      <textarea class="pb-area mono" rows="16" spellcheck="false" aria-label="${p.file}"></textarea>
-      <div class="small muted" id="pb-note">${saved ? 'Draft saved on this device' : ''}</div>
-      <div class="two-btns"><button type="button" class="secondary" id="pb-save">Save draft</button><button type="button" class="primary" disabled title="Needs the Protean service">Turn on</button></div>
-      <p class="muted small">Turning a playbook on needs the Protean service, which isn't running yet.</p>
-    </div>`;
-  const area = el.querySelector('textarea')!;
-  area.value = saved ?? p.draft;
-  document.getElementById('pb-save')!.onclick = () => {
-    const note = document.getElementById('pb-note')!;
-    try {
-      localStorage.setItem(PB_KEY(file), area.value);
-      note.textContent = 'Draft saved on this device';
-      proteanInit();
-    } catch {
-      note.textContent = "This browser won't save drafts";
-    }
+  document.getElementById('proto-kinds')!.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-kind]');
+    if (!b) return;
+    kind = b.dataset.kind!;
+    draw();
   };
 }
 
-/** A page per protocol, filled in by renderProtocols. */
+/** A page per protocol (the Protocol board), drawn by renderProtocols. */
 function protocolViews(): string {
-  return PROTOCOLS.map((p) => `
-    <section class="view" data-view="p-${p.id}">
-      ${navHead('#/search', esc(p.name), esc(PROTOCOL_KIND[p.id] ?? ''))}
-      <div class="proto-hero"><span class="proto-badge big" style="--h:${(p.id.charCodeAt(0) * 47) % 360}">${esc(p.name[0])}</span><p>${esc(p.about)}</p></div>
-      <div class="chips"><span class="chip">${esc(p.chain)}</span></div>
-      <div class="sec-label">How to use it</div>
-      <a class="pick-row" href="#/search"><b>Let an agent use it</b><span class="small muted">Open the agent's permission link in Search. You see exactly what it asks for before your passkey approves.</span></a>
-      <a class="pick-row" href="#/protean"><b>Ask Protean</b><span class="small muted">Your own agent, within the permissions you give it</span></a>
-      <div class="sec-label">Agents that can use it</div>
-      <ul class="agent-list" data-protocol="${p.id}"><li class="muted small">Loading…</li></ul>
-      <p class="muted small">Revoking stops an agent everywhere, not only here.</p>
-    </section>`).join('');
+  return PROTOCOLS.map((p) => `<section class="view screen" data-view="p-${p.id}" id="p-${p.id}"></section>`).join('');
 }
 
-/** Fills the protocol dropdown and each protocol's page from the sessions. */
+/** Draws each protocol's page, with the agents that can use it. */
 function renderProtocols(rows: [string, Session][]) {
   const now = Date.now();
-  const live = rows.filter(([, s]) => !s.revoked && now < s.grant.expires_at_ms && now < s.last_used_ms + s.grant.inactivity_ms);
-  const users = (p: Protocol) => live.filter(([, s]) => p.access(s.grant).length);
+  const live = rows.filter(([, s]) => isLive(s, now));
   for (const p of PROTOCOLS) {
-    const ul = document.querySelector<HTMLElement>(`[data-protocol="${p.id}"]`);
-    if (!ul) continue;
-    const us = users(p);
-    ul.innerHTML = us.length
-      ? us.map(([k, s]) => agentTile(k, s, grantRules(s.grant, p.id), s.grant.caps.filter((c) => p.caps?.(c.asset, s.grant) ?? true).map((c) => capShort(c).replace(/<\/?b>/g, '')))).join('')
-      : `<li class="muted small">No agent can use ${esc(p.name)}.</li>`;
-    revokeButtons(ul);
+    const el = document.getElementById(`p-${p.id}`);
+    if (!el) continue;
+    const us = live.filter(([, s]) => p.access(s.grant).length);
+    const kind = PROTOCOL_KIND[p.id] ?? '';
+    let agentsHtml = '';
+    if (us.length) {
+      const t = document.createElement('div');
+      t.innerHTML = SCREENS.Permissions({ newHref: '', waits: [], emptyHtml: '', grants: us.map((r) => grantCard(r, p.id, r[1].grant.caps.filter((c) => p.caps?.(c.asset, r[1].grant) ?? true).map((c) => plain(capShort(c))))) });
+      const label = t.querySelector('#grants-label')!;
+      label.textContent = 'Agents that can use it';
+      label.removeAttribute('id');
+      t.querySelector('#grant-list')!.removeAttribute('id');
+      agentsHtml = label.outerHTML + t.querySelector('h2 + div')!.outerHTML;
+    }
+    el.innerHTML = SCREENS.Protocol({
+      name: p.name, kind, tint: KIND_TINTS[KINDS.indexOf(kind || 'All') % KIND_TINTS.length], badge: p.name[0], about: p.about,
+      site: `${p.chain} · verified by Marvii`, chains: [p.chain], ratesDisplay: 'none', rates: [], positionDisplay: 'none', position: '', positionUsd: '',
+      siteHref: location.hash, siteAttrHtml: 'data-off title="Not available yet"', siteNote: `Connect your wallet and use ${p.name} yourself`,
+      agentHref: '#/search', agentsHtml,
+    });
+    revokeButtons(el);
   }
 }
 
-function grantChains(g: any): string[] {
-  const out: string[] = [];
-  if (g.sol) out.push(`Solana: ${(g.sol.venues ?? []).map((v: any) => esc(SOL_PROGRAMS[v.program] ?? short(v.program))).join(', ') || 'payments'}${g.sol.nft_floor && g.sol.nft_floor !== '0' ? `, Tensor listings from ${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL` : ''}${g.sol.perps?.length ? ', Phoenix perps' : ''}`);
-  if (g.ton) out.push(`TON: ${[g.ton.recipients?.length && 'payments', g.ton.jettons?.length && 'jettons', g.ton.evaa?.length && 'EVAA lending', g.ton.lst?.length && 'Tonstakers staking', g.ton.nft && 'NFTs'].filter(Boolean).join(', ') || 'nothing'}`);
-  if (g.tron) out.push(`TRON: ${(g.tron.venues ?? []).length} contract calls${g.tron.nfts?.length ? ', NFTs' : ''}`);
-  if (g.xrpl) out.push(`XRP Ledger: ${[g.xrpl.dex && 'order book', g.xrpl.amm && 'AMM', g.xrpl.nft && 'NFTs'].filter(Boolean).join(', ') || 'payments'}`);
-  if (g.stellar) out.push(`Stellar: ${[g.stellar.dex && 'order book', g.stellar.amm && 'AMM', g.stellar.blend?.length && 'Blend lending'].filter(Boolean).join(', ') || 'payments'}`);
-  if (g.evm_nft_floor && g.evm_nft_floor !== '0') out.push(`Seaport listings from ${esc(fmtUnits(BigInt(g.evm_nft_floor), 18))}`);
-  return out;
-}
 
 /** Solana programs the extension knows (sol.rs), by name. */
 const SOL_PROGRAMS: Record<string, string> = {
@@ -3502,7 +3527,7 @@ type SignCtx = { tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: s
  *  each transaction it made with a link to that chain's explorer. */
 type Done = { title: string; note?: string; tx?: { chain: string; hash: string; href: string }[] };
 /** What the last Send form asked for, for the Sent page ("25 NEAR", "to bob.near"). */
-let lastSend: { amount: string; sym: string; to: string; chain: string } | null = null;
+let lastSend: { amount: string; sym: string; to: string; chain: string; id: string } | null = null;
 const sent = (chain: string, hash: string, href: string): Done => ({ title: 'Sent', tx: [{ chain, hash, href }] });
 /** The card's word when an action has no `after`: what the message does. */
 function defaultTitle(d: { internal: { op: string }[]; external: { actions: { method?: string }[] }[] }): string {
@@ -3512,7 +3537,6 @@ function defaultTitle(d: { internal: { op: string }[]; external: { actions: { me
   if (m.some((x) => x === 'cancel_queued' || x === 'cancel')) return 'Cancelled';
   return 'Approved';
 }
-const CHECK = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="currentColor"/><path d="M19 33.5l9 9 17-19" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** The success card: a green check, one word, and the transactions as
  *  explorer links. Closes on a tap outside, Done, Esc, or after 8 s. */
 function success(r: Done) {
@@ -3521,24 +3545,27 @@ function success(r: Done) {
   lastSend = null;
   const el = document.createElement('div');
   el.id = 'done';
-  el.className = 'done-page';
-  const big = send ? `${send.amount} ${send.sym}` : '';
-  const rows: string[] = [
-    `<div><span class="muted">When</span><b>${esc(whenText(Date.now()))}</b></div>`,
-    ...(send ? [`<div><span class="muted">Network</span><b>${esc(send.chain)}</b></div>`] : []),
-    ...(r.tx ?? []).map((t) => `<div><span class="muted">${(r.tx ?? []).length === 1 ? 'Transaction' : `${esc(t.chain)} transaction`}</span>${t.href ? `<a class="mono" target="_blank" rel="noopener" href="${esc(t.href)}">${esc(short(t.hash))} ↗</a>` : `<span class="mono">${esc(short(t.hash))}</span>`}</div>`),
+  el.className = 'backdrop full';
+  if (send?.id && send.to) recentTo.add(send.id, send.to);
+  const sub = 'font-size: 15px; color: var(--mv-ink2); margin-top: 4px';
+  const u = send ? prices[send.sym.toUpperCase()] : undefined;
+  const usd = send && u && Number(send.amount) > 0 ? ` · ≈ ${fmtUsd(Number(send.amount) * u)}` : '';
+  const txs = r.tx ?? [];
+  const steps = [
+    { k: 'When', v: esc(whenText(Date.now())) },
+    ...(send ? [{ k: 'Network', v: esc(send.chain) }] : []),
+    ...txs.map((t) => ({
+      k: txs.length === 1 ? 'Transaction' : `${t.chain} transaction`,
+      v: t.href ? `<a target="_blank" rel="noopener" href="${esc(t.href)}">${esc(short(t.hash))} ↗</a>` : esc(short(t.hash)),
+      link: !!t.href,
+    })),
   ];
-  el.innerHTML = `<div class="done-inner" role="status" aria-live="polite">
-    <div class="done-mid">
-      <div class="done-tick big">${TICK_BIG}</div>
-      <div class="done-label">${esc(r.title)}</div>
-      ${big ? `<div class="done-big">${esc(big)}</div>` : ''}
-      ${send ? `<p class="muted">to ${esc(send.to)}</p>` : ''}
-      ${r.note ? `<p class="muted">${r.note}</p>` : ''}
-      <div class="info-rows">${rows.join('')}</div>
-    </div>
-    <div class="two-btns"><a class="secondary btn-like" href="#/activity" id="done-activity">View activity</a><button class="primary" type="button" id="done-ok">Done</button></div>
-  </div>`;
+  el.innerHTML = `<div class="screen" role="status" aria-live="polite">${SCREENS.SendDone({
+    title: r.title,
+    bigHtml: (send ? `<div style="font-size: 30px; font-weight: 700; margin-top: 4px">${esc(`${send.amount} ${send.sym}`)}</div><div style="${sub}">to ${esc(shortTo(send.to))}${esc(usd)}</div>` : '') + (r.note ? `<div style="${sub}">${r.note}</div>` : ''),
+    steps: steps.map((x, i) => ({ k: x.k, vHtml: x.v, color: (x as any).link ? 'var(--mv-iris)' : 'var(--mv-ink)', rule: i < steps.length - 1 ? '1px solid var(--mv-line)' : '0' })),
+    secondary: 'View activity',
+  })}</div>`;
   document.body.appendChild(el);
   function close() {
     el.remove();
@@ -3548,12 +3575,18 @@ function success(r: Done) {
     if (ev.key === 'Escape') close();
   }
   document.addEventListener('keydown', key);
-  document.getElementById('done-ok')!.onclick = close;
+  document.getElementById('done-ok')!.onclick = (e) => {
+    e.preventDefault();
+    close();
+  };
   document.getElementById('done-activity')!.onclick = () => {
     activityAt = 0;
     close();
   };
 }
+
+/** The Passkey board's sheet alone; the page behind is the real one, dimmed. */
+const passkeySheet = (d: Record<string, string>) => SCREENS.Passkey(d).replace(/^[\s\S]*?(<section role="dialog")/, '$1');
 
 function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { name: string; url: string }; after?: (out: Outcome & { mpc_signature?: unknown }) => Promise<Done> } = {}) {
   const msg = core.normalize_request(msgJson);
@@ -3603,23 +3636,23 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
       <p class="small muted center">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.</p>
       <div id="status" class="status"></div>
     </div></div>`
-    : `
-    <div class="backdrop"><div class="card sheet passkey-sheet">
-      <div class="small muted center">${esc(location.host)}</div>
-      <div class="setup-face small-face">${FACE_ICON}</div>
-      ${ctx.app
-        ? `<h2 class="center"><b>${esc(ctx.app.name)}</b> wants access to your account</h2>
-           <p class="small muted center">${ctx.app.url ? `${esc(ctx.app.url)} · ` : ''}The name is the app's own claim: approve only if you started this.</p>
-           <p class="small tee center">✓ Its key was made inside Marvii's TEE, checked on NEAR. No one, not even the app, can read it.</p>`
-        : `<h2 class="center">Confirm with your passkey</h2><p class="small muted center">For ${esc(document.getElementById('acct-name')?.textContent?.trim() || short(wallet))}</p>`}
-      <div class="signing"><div class="eyebrow">You are signing</div><ul class="list">${[...ops, ...calls].join('') || '<li>Nothing</li>'}</ul></div>
-      <div id="status" class="status"></div>
-      <div class="req-actions"><button class="primary big" id="yes">Continue</button><button class="ghost" id="no">Cancel</button></div>
-      <p class="small muted center">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs. Your device checks your face or fingerprint; it never leaves the device.</p>
-    </div></div>`;
-  if (blocked) (document.getElementById('yes') as HTMLButtonElement).disabled = true;
-  document.getElementById('no')!.onclick = () => (m.innerHTML = '');
-  document.getElementById('yes')!.onclick = async () => {
+    : `<div class="backdrop" style="background: rgba(0,0,0,0.5)"><div class="sheet-screen">${passkeySheet({
+      host: location.host,
+      title: ctx.app ? `${ctx.app.name} wants access to your account` : 'Confirm with your passkey',
+      subHtml: ctx.app
+        ? `${ctx.app.url ? `${esc(ctx.app.url)} · ` : ''}The name is the app's own claim: approve only if you started this.<div style="margin-top: 6px; color: var(--mv-success)">✓ Its key was made inside Marvii's TEE, checked on NEAR. No one, not even the app, can read it.</div>`
+        : `Use your passkey for ${esc(document.getElementById('acct-name')?.textContent?.trim() || short(wallet))}`,
+      signingHtml: `<ul class="signing-list">${[...ops, ...calls].join('') || '<li>Nothing</li>'}</ul>`,
+      foot: `Valid until ${new Date(d.deadline).toLocaleTimeString()}. Decoded on this page from the exact message your passkey signs. Your device checks your face or fingerprint; it never leaves the device.`,
+    })}</div></div>`;
+  if (blocked) document.getElementById('yes')!.setAttribute('data-off', '');
+  document.getElementById('no')!.onclick = (e) => {
+    e.preventDefault();
+    m.innerHTML = '';
+  };
+  document.getElementById('yes')!.onclick = async (e) => {
+    e.preventDefault();
+    if (blocked) return;
     let sent = false;
     try {
       busy('Waiting for your passkey…');
