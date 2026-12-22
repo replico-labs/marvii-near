@@ -825,3 +825,7 @@ a.board-link { display: flex; align-items: center; justify-content: center; heig
 .ex-opt.ex-opt[aria-pressed="true"] { background: var(--mv-ink); color: var(--mv-paper); border-color: var(--mv-ink); }
 .ex-opt.ex-opt:focus-visible { outline: 2px solid var(--mv-iris); outline-offset: 2px; }
 a.ex-act { height: 32px; padding: 0 14px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; }
+.grant-sheet details.more { margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px; font-size: 13px; }
+.grant-sheet details.more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.grant-sheet details.more ul { padding-left: 18px; line-height: 1.5; }
+.grant-sheet details.more pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; }

@@ -607,11 +607,14 @@ async function backToWallet() {
  *  with live data, and ones where mockup data could mislead (an address,
  *  a send), are drawn from the wallet instead. */
 // Screens never shown with mockup data in real mode: they hold real addresses or sign.
+/** Protean's own pages (chat, models, files, playbooks): not live yet, so
+ *  outside ?demo they all show the Protean page instead of mockup data. */
+const COMING = /^(protean-|pb-|playbook-on$)/;
 const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
 function mockupScreens() {
   const have = new Set(Array.from(document.querySelectorAll<HTMLElement>('.view')).map((v) => v.dataset.view));
   const html = Object.entries(VIEWS)
-    .filter(([, v]) => !have.has(v) && !LIVE_ONLY.includes(v))
+    .filter(([, v]) => !have.has(v) && !LIVE_ONLY.includes(v) && !COMING.test(v))
     .map(([b, v]) => `<section class="view screen" data-view="${v}">${SCREENS[b](DEMO[b]())}</section>`)
     .join('');
   document.getElementById('modal')!.insertAdjacentHTML('beforebegin', html);
@@ -1032,6 +1035,86 @@ function drawReceive() {
   };
 }
 
+/** A card of [title, subtitle] lines, each with a mark or a number. */
+function lines(items: { t: string; s?: string; mark?: string; href?: string }[]) {
+  return `<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 2px 16px">${items
+    .map((x, i) => {
+      const st = `display: flex; align-items: center; gap: 12px; padding: 12px 0; color: var(--mv-ink); border-bottom: ${i < items.length - 1 ? '1px solid var(--mv-line)' : '0'}`;
+      const mark = `<span style="width: 28px; height: 28px; border-radius: 9px; background: rgba(149,142,255,0.16); color: var(--mv-iris); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">${x.mark ?? '✓'}</span>`;
+      const body = `${mark}<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">${x.t}</span>${x.s ? `<span style="display: block; font-size: 13px; color: var(--mv-ink2); line-height: 1.4">${x.s}</span>` : ''}</span>${x.href ? '<span style="color: var(--mv-ink2)">›</span>' : ''}`;
+      return x.href ? `<a href="${x.href}" style="${st}">${body}</a>` : `<div style="${st}">${body}</div>`;
+    })
+    .join('')}</section>`;
+}
+
+/** The pages that aren't live yet, said plainly: New permission (permissions
+ *  start in the app), Protean (Marvii's own agent) and Buy with card. */
+function drawSoon() {
+  const testnet = cfg.chain_id !== 'mainnet';
+  const pn = document.getElementById('perm-new-screen');
+  if (pn) {
+    pn.innerHTML = `${UI.head('New permission', '#/agents')}
+<p style="margin: 14px 0 0; font-size: 15px; color: var(--mv-ink2); line-height: 1.45">An app or agent asks for what it needs; you check it here and grant it with your passkey. Your wallet never hands over its keys.</p>
+${UI.label('How it works')}
+${lines([
+  { mark: '1', t: 'Start in the app', s: 'Choose "Connect Marvii" in the app or agent you want to use.' },
+  { mark: '2', t: 'It sends you a permission link', s: 'The link opens here and shows where it can act and its daily limits.' },
+  { mark: '3', t: 'Grant with your passkey', s: 'Limits are checked on-chain. Revoke it any time from Permissions.' },
+])}
+${UI.label('Have a permission link?')}
+<form id="pn-form" style="display: flex; gap: 8px; align-items: center; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 999px; padding: 6px 6px 6px 16px">
+<label style="flex: 1; min-width: 0"><span style="position: absolute; left: -9999px">Permission link</span><input id="pn-link" placeholder="Paste the link" autocomplete="off" style="width: 100%; background: none; border: 0; color: var(--mv-ink); font: 15px 'Geist Variable', sans-serif; outline: none"></label>
+<button class="board-btn" style="width: auto; height: 40px; padding: 0 18px; font-size: 15px">Open</button></form>
+<div class="page-status status"></div>
+${UI.label('Ready to connect')}
+${lines([{ mark: 'P', t: 'Protean', s: "Marvii's own agent. Coming soon.", href: '#/protean' }])}
+<div style="margin: 22px 0 28px; text-align: center"><button type="button" class="link-btn" id="pn-hand" style="font-size: 14px; color: var(--mv-ink2)">Building an agent? Add a key by hand</button></div>`;
+    (document.getElementById('pn-form') as HTMLFormElement).onsubmit = (e) => {
+      e.preventDefault();
+      const v = (document.getElementById('pn-link') as HTMLInputElement).value.trim();
+      const link = v.match(/#\/connect\?r=[A-Za-z0-9_-]+$/);
+      if (!link) {
+        status("That isn't a Marvii permission link. It ends in #/connect?r=…", 'error');
+        return;
+      }
+      location.hash = link[0];
+      connectFromLink().catch((err) => status(`That permission link can't be used: ${(err as Error).message ?? err}`, 'error'));
+    };
+    document.getElementById('pn-hand')!.onclick = grantForm;
+  }
+  const pr = document.getElementById('protean-screen');
+  if (pr) {
+    pr.innerHTML = `<header style="display: flex; align-items: center; gap: 12px">
+<span style="width: 48px; height: 48px; border-radius: 16px; background: var(--mv-iris); color: var(--mv-paper); display: flex; align-items: center; justify-content: center; flex: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg></span>
+<div style="flex: 1"><h1 style="margin: 0; font-size: 22px; font-weight: 700">Protean</h1><div style="font-size: 13px; color: var(--mv-ink2)">Your agent · coming soon</div></div></header>
+${UI.notice("Protean isn't connected yet", "Protean is Marvii's own agent: you ask in plain words, and it acts only within the permissions you grant. It isn't live in this wallet yet.", 'iris')}
+${UI.label('What it will do')}
+${lines([
+  { t: 'Tasks in plain words', s: '"Every Monday, put half my idle USDC into the best rate."' },
+  { t: 'Playbooks', s: 'Save a task once and turn it on; it runs on schedule.' },
+  { t: 'Stay inside your limits', s: 'Venues and daily limits are checked on-chain, not just promised.' },
+  { t: 'Ask before anything else', s: 'Anything outside its permission needs your passkey.' },
+])}
+${UI.label('You can already')}
+${lines([
+  { mark: '+', t: 'Connect another agent', s: 'Grant an app limited access with a permission link.', href: '#/perm-new' },
+  { mark: '◎', t: 'See your permissions', s: 'What each agent may do, and revoke it.', href: '#/agents' },
+])}
+<div style="height: 12px"></div>`;
+  }
+  const buy = document.getElementById('buy-screen');
+  if (buy) {
+    buy.innerHTML = `${UI.head('Buy with card', '#/add')}
+${UI.notice("Card purchases aren't available yet", testnet ? "This wallet is on testnet, where coins can't be bought: get test coins from a faucet, or receive them from another testnet wallet." : 'Buying crypto with a card is coming. Until then, use one of the ways below.')}
+${UI.label('Other ways to add funds')}
+${lines([
+  { mark: '⇣', t: 'From an exchange', s: 'Withdraw to your own Marvii address.', href: '#/from-exchange' },
+  { mark: '⌗', t: 'Receive', s: 'Show your address or QR code.', href: '#/receive' },
+  { mark: '⇄', t: 'Top up from another chain', s: 'Move coins you already hold.', href: '#/topup' },
+])}`;
+  }
+}
+
 /** From an exchange (the FromExchange board): pick what you're sending, get
  *  your own address for its network, and what to choose on the exchange. */
 let exPick = 0;
@@ -1084,7 +1167,7 @@ function drawAddFunds() {
   const box = document.getElementById('add-screen');
   if (!box) return;
   const off = 'data-off title="Not available yet"';
-  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/buy', '#/from-exchange', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 0 || i === 4 ? off : '' }));
+  const ways = DEMO.AddFunds().ways.map((w: any, i: number) => ({ ...w, href: ['#/buy', '#/from-exchange', '#/receive', '#/topup', '#/add'][i], attrHtml: i === 4 ? off : '' }));
   box.innerHTML = SCREENS.AddFunds({ ways });
 }
 
@@ -2134,7 +2217,7 @@ const VIEW_ALIASES: Record<string, string> = { assets: 'home', permissions: 'age
 /** Shows the view the URL's hash names (#/assets, #/chain-84532, …). */
 function route() {
   const asked = location.hash.replace(/^#\/?/, '').replace(/\?.*$/, '') || 'home';
-  const want = VIEW_ALIASES[asked] ?? asked;
+  const want = !DEMO_MODE && COMING.test(asked) ? 'protean' : VIEW_ALIASES[asked] ?? asked;
   const views = Array.from(document.querySelectorAll<HTMLElement>('.view'));
   const v = views.find((x) => x.dataset.view === want) ?? views.find((x) => x.dataset.view === 'home');
   views.forEach((x) => x.classList.toggle('on', x === v));
@@ -2158,6 +2241,7 @@ function route() {
     if (v?.dataset.view === 'tx') drawTx();
     if (v?.dataset.view === 'from-exchange') drawFromExchange();
     if (v?.dataset.view === 'swap-review') drawSwapReview();
+    if (['perm-new', 'protean', 'buy'].includes(v?.dataset.view ?? '')) drawSoon();
   }
   markTab(v?.dataset.view ?? 'home');
   markView(v?.dataset.view ?? 'home');
@@ -3250,6 +3334,9 @@ async function dashboard() {
     <section class="view screen" data-view="tx" id="tx-screen"></section>
     <section class="view screen" data-view="from-exchange" id="exchange-screen"></section>
     <section class="view screen" data-view="swap-review" id="swap-review-screen"></section>
+    <section class="view screen" data-view="perm-new" id="perm-new-screen"></section>
+    <section class="view screen" data-view="protean" id="protean-screen"></section>
+    <section class="view screen" data-view="buy" id="buy-screen"></section>
     <section class="view screen" data-view="add" id="add-screen"></section>
     <section class="view screen" data-view="activity" id="activity-screen"></section>
     ${all.map(([id, n]) => chainView(id, n)).join('')}
@@ -3278,6 +3365,7 @@ async function dashboard() {
   searchInit();
   mockupScreens();
   drawAccount();
+  drawSoon();
   renderAssets();
   drawPerms();
   renderProtocols([]);
@@ -3598,7 +3686,7 @@ function drawPerms() {
   });
   const empty = (t: string) => `<p style="margin: 0 4px; color: var(--mv-ink2); font-size: 14px">${t}</p>`;
   box.innerHTML = SCREENS.Permissions({
-    newHref: '#/search', waits, grants: live.map((r) => grantCard(r)),
+    newHref: '#/perm-new', waits, grants: live.map((r) => grantCard(r)),
     emptyHtml: live.length ? '' : !sessionsLoaded ? skeleton() : sessionRows.length ? empty('No active agents.') : boardPart('EmptyAgents', 'section', 'No agents yet') + boardPart('EmptyAgents', 'section', 'Connect an app'),
   });
   if (old.length) {
@@ -3918,30 +4006,39 @@ function grantRules(g: any, only?: string): [string, string][] {
 /** A daily limit as a pill's words: "Up to 50 USDC on Base a day", "Borrow up to 2 USDC on Base a day". */
 const limitText = (c: string) => (c.startsWith('borrowing ') ? `Borrow up to ${c.slice(10)} a day` : `Up to ${c} a day`);
 const AGENT_ICON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3.5"/><path d="M12 4v4"/><circle cx="12" cy="3.5" r="1"/><path d="M9 13v1.5M15 13v1.5M9.5 17.5h5"/></svg>`;
-/** A grant as a request card, like the landing page's phone: who asks, what it may do, its limits. */
+/** A grant as the New permission board: who asks, where it can act, its
+ *  limits. Read-only here: the app chose these; the passkey approves them. */
 function grantRequest(g: any, name: string, fromLink: boolean): string {
   const rows = grantRules(g);
   const caps = (g.caps ?? []).map((c: any) => capShort(c).replace(/<\/?b>/g, ''));
   const acct = document.getElementById('acct-name')?.textContent?.trim() || short(wallet);
   const days = Math.max(1, Math.round((g.expires_at_ms - Date.now()) / 86_400_000));
-  return `<div class="req">
-    <div class="app-row"><div class="app-logo">${AGENT_ICON}</div><div class="app-meta"><span><b>${esc(name)}</b> wants a session key</span><span class="mono">for ${esc(acct)}</span></div></div>
-    <div class="req-title">Let this agent act for you?</div>
-    <div class="rules">
-      ${rows.map(([what, where]) => `<div><span class="yes">✓</span><span class="grow">${esc(what)}</span><span class="mono muted">${esc(where)}</span></div>`).join('')}
-      <div><span class="no">✕</span><span class="muted">Send your money anywhere you didn't list</span></div>
-    </div>
-    <div class="pills">
-      ${caps.slice(0, 2).map((c: string) => `<span class="pill brass"><span class="dot"></span>${limitText(c)}</span>`).join('')}
-      ${caps.length > 2 ? `<span class="pill soft">+${caps.length - 2} more limits</span>` : ''}
-      <span class="pill soft">${days} day${days === 1 ? '' : 's'}</span>
-      <span class="pill soft">Revoke any time</span>
-    </div>
-    ${g.queue_new_targets ? '<p class="small warn">It may also propose new recipients and contracts. Each waits the delay, and you can cancel it.</p>' : ''}
-    ${fromLink ? `<p class="small muted">"${esc(name)}" is the app's own name for itself: approve only if you started this. <span class="tee">✓ Its key was made inside Marvii's TEE, checked on NEAR.</span></p>` : ''}
-  </div>`;
+  const idle = Math.max(1, Math.round((g.inactivity_ms ?? 0) / 86_400_000));
+  const pay = payees(g).length;
+  const tick = '<span style="width: 22px; height: 22px; border-radius: 7px; background: var(--mv-iris); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">✓</span>';
+  const cross = '<span style="width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--mv-line); box-sizing: border-box; color: var(--mv-ink2); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">✕</span>';
+  const line = (mark: string, what: string, where: string, last: boolean) =>
+    `<div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: ${last ? '0' : '1px solid var(--mv-line)'}">${mark}<div style="flex: 1; min-width: 0"><div style="font-size: 15px; font-weight: 600">${esc(what)}</div>${where ? `<div style="font-size: 12px; color: var(--mv-ink2)">${esc(where)}</div>` : ''}</div></div>`;
+  const where = [...rows.map(([w, at]) => line(tick, w, at, false)), line(cross, "Send your money anywhere you didn't list", 'The extension refuses it', true)];
+  const limits = [
+    ...caps.map((c: string) => UI.row('Daily limit', esc(limitText(c).replace(/^Up to /, '').replace(/ a day$/, '')))),
+    UI.row('Send funds to', pay ? `${pay} saved address${pay === 1 ? '' : 'es'}` : 'Only you'),
+    UI.row('Ends', `in ${days} day${days === 1 ? '' : 's'}`),
+    UI.row('Stops if unused for', `${idle} day${idle === 1 ? '' : 's'}`, { last: true }),
+  ];
+  return `<div class="grant-req">
+<section style="margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px">
+<span style="font-size: 13px; color: var(--mv-ink2)">Who</span>
+<div style="display: flex; align-items: center; gap: 10px; margin-top: 6px"><span style="width: 32px; height: 32px; border-radius: 10px; background: ${nameTint(name)}; color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${esc((name[0] ?? 'A').toUpperCase())}</span><span style="flex: 1; min-width: 0"><b style="font-size: 16px">${esc(name)}</b><span style="display: block; font-size: 12px; color: var(--mv-ink2)">wants a session key for ${esc(acct)}</span></span></div>
+${fromLink ? `<div style="margin-top: 10px; font-size: 12px; color: var(--mv-ink2); line-height: 1.45">"${esc(name)}" is the app's own name for itself: approve only if you started this.<span style="display: block; margin-top: 4px; color: var(--mv-success)">✓ Its key was made inside Marvii's TEE, checked on NEAR.</span></div>` : ''}
+</section>
+${UI.label('Where it can act')}
+<section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 2px 16px">${where.join('')}</section>
+${UI.label('Limits, checked on-chain')}
+${UI.card(limits.join(''))}
+${g.queue_new_targets ? UI.notice('It may propose new places to send', 'New recipients and contracts it asks for wait the delay first, and you can cancel each one.') : ''}
+</div>`;
 }
-
 // ---- Bottom tabs: Assets, Swap, Permissions, Protean, and the round Search ----
 
 const TAB_ICONS: Record<string, string> = {
@@ -4531,10 +4628,12 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
   };
   m.innerHTML = isRequest
     ? `
-    <div class="backdrop"><div class="card sheet request">
-      <ul class="list bare"><li>${reqCall()}</li></ul>
-      <div class="req-actions"><button class="primary big" id="yes">Approve with passkey</button><button class="ghost" id="no">Not now</button></div>
-      <p class="small muted center">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.</p>
+    <div class="backdrop full"><div class="screen tx-failed grant-sheet">
+      ${UI.head('New permission', location.hash || '#/agents').replace('aria-label="Back"', 'id="grant-back" aria-label="Close"')}
+      ${reqCall()}
+      <div style="margin: 24px 0 8px"><button type="button" class="board-btn" id="yes">Grant with passkey</button></div>
+      <div style="text-align: center"><button type="button" class="link-btn" id="no">Not now</button></div>
+      <p style="margin: 14px 0 28px; text-align: center; font-size: 12px; color: var(--mv-ink2)">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.</p>
       <div id="status" class="status"></div>
     </div></div>`
     : `<div class="backdrop" style="background: rgba(0,0,0,0.5)"><div class="sheet-screen">${passkeySheet({
@@ -4548,6 +4647,11 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
     })}</div></div>`;
   if (blocked) document.getElementById('yes')!.setAttribute('data-off', '');
   document.getElementById('no')!.onclick = (e) => {
+    e.preventDefault();
+    m.innerHTML = '';
+  };
+  const gb = document.getElementById('grant-back');
+  if (gb) gb.onclick = (e) => {
     e.preventDefault();
     m.innerHTML = '';
   };
@@ -4589,7 +4693,7 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
 /** The passkey sheet was closed or timed out (the ErrPasskey board's dialog):
  *  nothing was signed. Try again re-opens the passkey; Cancel closes. */
 function passkeyFailed(m: HTMLElement, again: () => void) {
-  const sheet = m.querySelector<HTMLElement>('.sheet-screen, .sheet');
+  const sheet = m.querySelector<HTMLElement>('.sheet-screen, .sheet, .grant-sheet');
   if (!sheet) return;
   // The sheet stays underneath (its buttons keep their handlers); the
   // dialog covers it until Try again or Cancel.
