@@ -1,33 +1,35 @@
-# Marvii on NEAR
+# Marvii
 
-Marvii is a passkey wallet: self-custody secured by your phone's Face ID or fingerprint, with no seed phrase. It has one account on every chain, and agents and apps act only within limits you set.
+Marvii is a passkey wallet: self-custody secured by your phone's Face ID or fingerprint, with no seed phrase. One passkey and one page cover NEAR, every EVM chain and the other chains below, and agents and apps act only within limits you set, checked on-chain.
 
-- **Your passkey owns the account.** It's a [`defuse-wallet`](https://github.com/near/intents) contract that checks the passkey's P-256 signature on-chain (NEAR's `p256_verify`). No server holds a key that can move your funds.
-- **One account, many chains.** The same account holds NEAR, has one address on every EVM chain, and has its own address on Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash, all signed through NEAR Chain Signatures.
-- **Agents and apps get session keys** with rules NEAR checks on every request:
-  - which protocols they may use, on every chain the account has. The extension knows each protocol's calls and checks that whatever comes back goes only to the account itself:
-    - EVM: only what needs the account's ordinary key: Opinion trading on BNB Chain (from the account's Opinion Safe), Aster and Synthetix trading, and payments to addresses the owner lists. Every other EVM protocol (Aave, Uniswap, Lido, Seaport, Polymarket and the rest) is used from the passkey's own EVM account (Kernel v3.3, ERC-4337), whose rules are checked on-chain by Marvii's policy contract (`contracts/`; moved 28 December 2026). Those agents appear in Permissions like any other
+- **Your passkey owns every account.** No server holds a key that can move your funds.
+  - On NEAR, a [`defuse-wallet`](https://github.com/near/intents) contract checks the passkey's P-256 signature on-chain (NEAR's `p256_verify`).
+  - On EVM chains, the same passkey owns an ERC-4337 account (Kernel v3.3 with ZeroDev's passkey validator), at one address on every chain, created by its first operation. Gas is paid by Marvii through ZeroDev's paymaster.
+  - On Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash, the NEAR account has its own address, signed through NEAR Chain Signatures.
+- **Agents and apps get session keys,** never the passkey. Each is limited by rules checked on-chain, and the owner sees and revokes them all in one Permissions list:
+  - **On EVM chains**, Marvii's policy contract (`contracts/`, `VenuePolicy`) checks every call a session key makes from the EVM account: only venues built into the policy for that chain (Aave, Uniswap, Lido, Seaport, Polymarket, GMX and the rest, listed in `docs/venues-v1.md` and `docs/venues-evm.md`), only the tokens and daily caps the passkey granted, and only the account or listed recipients receiving funds. It never lets a session key touch the account's own modules, and every session operation must be sponsored, so a key can't spend the account's ETH on gas. Marvii can pause all sessions at once (`MarviiPause`); passkey actions keep working.
+  - **Through the NEAR extension**, for NEAR and the non-EVM chains, plus the EVM actions that need the NEAR account's own key (Opinion trading on BNB Chain from the account's Opinion Safe, Aster and Synthetix trading, and payments to addresses the owner lists). The extension knows each protocol's calls and checks that whatever comes back goes only to the account itself:
     - NEAR: Ref Finance, Rhea Lending, Stader NearX, and other contracts the owner lists (the demo agent also stakes on LiNEAR, Meta Pool and rNEAR this way)
     - Solana: Jupiter, Phoenix (spot and perps), Jito, Kamino, Tensor
     - TRON: JustLend (including sTRX staking), SunSwap; TON: Tonstakers, EVAA; XRP Ledger and Stellar: their order books and AMMs; Stellar: Blend
     - Hyperliquid: which markets, and at what leverage
-  - on payment-only chains (Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Zcash, Cardano), who they may pay, with change only back to the account and the fee counted against the cap
-  - who they may pay
-  - a daily cap per asset
-  - an expiry, and an inactivity expiry
+    - on payment-only chains (Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Zcash, Cardano), who they may pay, with change only back to the account and the fee counted against the cap
+    - who they may pay
+    - a daily cap per asset
+    - an expiry, and an inactivity expiry
 - **Outside the rules, you decide:**
   - Over the cap, the request waits for one passkey tap.
   - New recipients and contracts wait in a delay queue, where the passkey can cancel them.
   - Revoke any agent instantly.
-- **Agents' keys live in a TEE.** The page approves only agent keys made inside Marvii's module on OutLayer, NEAR's TEE compute (Intel TDX), and checks the OutLayer run that made each one on NEAR. A key is derived inside the enclave for one exact build of our code and never leaves it, so not even the app's operator can read it; each run's TDX quote names that build.
+- **Agents' keys live in a TEE.** The page approves only agent keys made inside Marvii's module on OutLayer, NEAR's TEE compute (Intel TDX), and checks the OutLayer run that made each one on NEAR. A key is derived inside the enclave for one exact build of our code and never leaves it, so not even the app's operator can read it; each run's TDX quote names that build. The same module holds the EVM session key (secp256k1), which signs only session operations whose hash it computes itself.
 - **Apps ask with a link.** An agent built with `@replico-labs/marvii-sdk` sends the owner a permission link; the page shows exactly what it asks for, in plain words, before the passkey approves.
 - **Swap quotes and top-ups through NEAR Intents.** Live prices between every chain's coin, and top-ups that move your own funds to your own address on another chain. An agent can top up too: the extension checks 1Click's signed quote and that the swap pays and refunds only you.
 
-Testnet only (top-ups through NEAR Intents use real mainnet funds). The contracts are unaudited.
+Testnet only (top-ups through NEAR Intents use real mainnet funds). The contracts are unaudited, and the EVM policy contracts aren't deployed yet (`docs/deploy-testnet.md`).
 
 ## What happened on testnet
 
-These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026; the EVM venues among them moved to the smart account on 28 December 2026), or, for protocols that exist only on mainnet (Jupiter, Phoenix, Polymarket), on a local fork of mainnet: Aave (supply, borrow, repay, withdraw), Uniswap and Seaport on Base Sepolia; Lido on Hoodi; Hyperliquid testnet; Jito, Kamino and Tensor on Solana devnet; Ref, Rhea Lending, NearX, rNEAR, Meta Pool and LiNEAR on NEAR; SunSwap, JustLend, sTRX and NFTs on TRON (Nile); EVAA and tsTON on TON; the order book, AMM and NFTs on the XRP Ledger; the order book, AMM and Blend on Stellar; Bitcoin, Zcash and Cardano payments; Phoenix perps from an agent whose key is in a TEE; and the refusals for each. A summary table, transaction hashes and explorer links are in [TESTNET.md](TESTNET.md).
+These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026; the EVM venues among them moved to the EVM account on 28 December 2026), or, for protocols that exist only on mainnet (Jupiter, Phoenix, Polymarket), on a local fork of mainnet: Aave (supply, borrow, repay, withdraw), Uniswap and Seaport on Base Sepolia; Lido on Hoodi; Hyperliquid testnet; Jito, Kamino and Tensor on Solana devnet; Ref, Rhea Lending, NearX, rNEAR, Meta Pool and LiNEAR on NEAR; SunSwap, JustLend, sTRX and NFTs on TRON (Nile); EVAA and tsTON on TON; the order book, AMM and NFTs on the XRP Ledger; the order book, AMM and Blend on Stellar; Bitcoin, Zcash and Cardano payments; Phoenix perps from an agent whose key is in a TEE; and the refusals for each. A summary table, transaction hashes and explorer links are in [TESTNET.md](TESTNET.md).
 
 Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in [NEXT.md](NEXT.md).
 
@@ -44,11 +46,27 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
                                  │
                        agent checks the signature and broadcasts on that chain
                        (or sends the Hyperliquid action with it)
+
+ passkey ──signs──▶ EVM account (Kernel v3.3, ERC-4337), one address on every EVM chain
+                         │  root validator: the passkey (installs and revokes grants)
+                         │
+ agent ──asks──▶ OutLayer module (TEE) signs the session operation
+                         │
+                 relayer /evm/{chain}/rpc ──▶ ZeroDev bundler + paymaster ──▶ EntryPoint 0.7
+                         │
+                 Kernel permission: ECDSA signer + VenuePolicy (checks every call on-chain)
 ```
+
+- **`contracts/`** holds the EVM policy contracts (Foundry):
+  - `SessionPolicyBase.sol`: the rules every session obeys (no calls to the account itself or its modules, no delegatecall, every call in a batch checked, sponsored gas only)
+  - `VenuePolicy.sol` with its checkers in `src/checkers/` (swaps, lending, perps, staking, NFTs, signed orders), the testnet table `VenueTable.sol` and the mainnet table `MainnetVenueTable.sol`
+  - `MarviiPause.sol`: the emergency switch that stops sessions only
+  - `script/DeployVenues.s.sol`: deploys all of it by CREATE2, at the same addresses on every chain
+  - The policies are immutable and versioned: a new venue or chain is a new version, which each user moves to with one passkey tap.
 
 - **`extension/`** is the session-key extension (Rust, near-sdk). The wallet's owner installs it, and it holds no funds.
   - It decodes every request itself and builds what gets signed: NEAR calls and NEP-141 transfers, EIP-1559 transactions, Solana messages, TRON, TON, XRP Ledger and Stellar transactions, Bitcoin-style and Cardano payments, and the off-chain orders of Hyperliquid, Polymarket and Seaport. It never signs bytes it is handed.
-  - On EVM it signs only payments to listed recipients (plus its own Opinion, Aster and Synthetix actions): a grant may list no EVM contract, and a queued request can't reach a new one (28 December 2026; until then it also checked Aave, Uniswap, Lido, Seaport and Polymarket calls, now the smart account's).
+  - On EVM it signs only payments to listed recipients (plus its own Opinion, Aster and Synthetix actions): a grant may list no EVM contract, and a queued request can't reach a new one (28 December 2026; until then it also checked Aave, Uniswap, Lido, Seaport and Polymarket calls, now the EVM account's).
   - For Hyperliquid, the agent sends an order's fields, never bytes to sign. The extension encodes the action as Hyperliquid's SDK does (MessagePack) and builds the EIP-712 digest itself, with the source fixed to Hyperliquid testnet. A signature from it is valid only on that exchange and network, and can't be an EVM transaction.
   - Order value (price × size) counts against a daily USD cap; leverage is capped per market; the nonce must be within 5 minutes of now.
   - On Solana, each instruction is checked against the program's layout: the account's own token accounts in and out, no extra fee, slippage limits. Phoenix perps runs the way protean-bot's desk does: the account's key may only move collateral between its own Phoenix accounts and delegate an isolated subaccount to the account's own trading key, which may only place limit orders on listed markets, up to a set size, and can never withdraw.
@@ -99,7 +117,14 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
 
 ## Run it
 
-Requirements: Rust 1.97 with `wasm32-unknown-unknown`, Node 22, and a funded NEAR testnet account for the relayer.
+Requirements: Rust 1.97 with `wasm32-unknown-unknown`, Node 22, Foundry (for `contracts/`), and a funded NEAR testnet account for the relayer.
+
+0. **Test the EVM contracts:**
+   ```sh
+   git submodule update --init
+   cd contracts && forge test
+   ```
+   The fork tests (`*Fork.t.sol`) read public testnet RPCs; `SetupFlowFork` runs the whole flow on Base Sepolia: one passkey operation deploys the account and installs a grant, the session key acts, a self-paid operation is refused, and the passkey revokes it.
 
 1. **Test the contracts.** Expect 143 extension tests, 46 core tests, 6 registry tests, 8 forwarder tests, 6 wallet tests and 8 time-lock tests to pass:
    ```sh
@@ -197,6 +222,8 @@ The SDK has a builder for each (`evmTx`, `solTx`, `phoenixOrder`, …).
 - A new recipient or contract: send the same request to `POST /agent/propose` instead (if the grant allows proposals). It waits in a queue the owner can cancel; after the delay, `POST /queued/<id>/execute` with `{ "wallet": "<account>" }` runs it, and the rules are checked again.
 - The owner can revoke the key at any time; the next request is refused.
 
+**Agents on EVM chains.** The agent's key is the OutLayer module's `marvii-evm` key (`agent/outlayer/evm-agent.mjs address` prints its address). The permission link carries an `evm` part instead of a NEAR key: `{ v: 1, app: { name }, evm: { chain_id, signer, venues: [kind…], caps: [{ token, daily }], recipients, idle_days } }`. The page checks every venue and token against that chain's table, shows it on the same New permission sheet, and one passkey operation installs it on the account. The agent then builds a session operation, gets it sponsored through `POST https://relayer.marvii.xyz/evm/<chain>/rpc`, has the module sign it, and sends it there; `evm-agent.mjs wrap <chain> <amount>` does all of this.
+
 **The TEE module.** `agent/outlayer/` is the module that holds agents' keys inside OutLayer's Intel TDX enclave. To publish a new build: `cargo build --release --target wasm32-wasip2`, then devtool's `outlayer-upload` and `outlayer-run`, and add its hash to the page's `TEE_MODULES`. The runs on testnet are in [TESTNET.md](TESTNET.md).
 
 **Limits on the hosted relayer.** It checks the signature and nonce before paying gas, and relays at most 50 transactions per account per day. For more, run your own relayer (above).
@@ -226,7 +253,8 @@ Each chain's page lists every token the account holds there, as the chain's inde
 
 ## Security model
 
-- The passkey is the only owner. The extension acts only within a grant the passkey signed, and it can't grant itself anything.
+- The passkey is the only owner. The extension acts only within a grant the passkey signed, and it can't grant itself anything. On EVM, only the passkey (the account's root validator) can install, change or revoke a grant.
+- On EVM, every rule in `SessionPolicyBase` has a Foundry test that attacks it with a session key: calling the account or its modules, delegatecall, an unexpected call type, a call hidden later in a batch, paying gas from the account, and a venue, token or recipient outside the grant. Another test shows the passkey can still upgrade.
 - Every rule has a test that attacks it with a session key and expects it to fail:
   - another venue
   - over the cap
@@ -264,7 +292,9 @@ Each chain's page lists every token the account holds there, as the chain's inde
 - [webpki-roots](https://crates.io/crates/webpki-roots), tokio-rustls: the relayer's Electrum (TLS) client for Bitcoin Cash
 - Reference implementations used only in tests: zcash_primitives, bitcore-lib-cash, bitcoinjs-lib, cardano-serialization-lib, hyperliquid-python-sdk
 - NEAR Intents 1Click API (quotes)
-- [viem](https://viem.sh): EVM transaction serialization in the demo agent
+- [viem](https://viem.sh): EVM transactions in the demo agent, and the EVM account's operations on the page
+- [Kernel v3.3](https://github.com/zerodevapp/kernel) (ZeroDev, MIT), its passkey validator and ECDSA signer; [ZeroDev](https://zerodev.app)'s bundler and paymaster
+- [Solady](https://github.com/vectorized/solady) and [forge-std](https://github.com/foundry-rs/forge-std) (MIT), as git submodules in `contracts/lib/`
 - [@ellipsis-labs/rise](https://www.npmjs.com/package/@ellipsis-labs/rise) and [@ellipsis-labs/phoenix-sdk](https://www.npmjs.com/package/@ellipsis-labs/phoenix-sdk): Phoenix perps and spot instruction layouts, in the demo agents and as the extension's reference; Jupiter's swap API (lite-api.jup.ag)
 - [Surfpool](https://github.com/txtx/surfpool) and [Anvil](https://github.com/foundry-rs/foundry): local forks of Solana and Polygon mainnet
 - Aave V3 Base Sepolia addresses from [bgd-labs/aave-address-book](https://github.com/bgd-labs/aave-address-book)
