@@ -1,5 +1,7 @@
 # Marvii on NEAR: testnet record
 
+> **28 December 2026:** the extension no longer signs for Aave, Uniswap, Lido, Seaport or Polymarket; those EVM venues are the passkey's smart account's, checked on-chain (`contracts/`). The results below for them are a record of what ran, not what the extension does today. On EVM it keeps Opinion, Aster and Synthetix, and payments to listed recipients.
+
 Everything below ran on NEAR testnet and each chain's testnet (8 to 13 November 2026), or, for protocols that exist only on mainnet, on a local fork of mainnet (Surfpool for Solana, Anvil for Polygon). The sections after the table have the transaction hashes, explorer links and build notes.
 
 | Step | Result |

@@ -111,6 +111,14 @@ Why "a matching create follows": tokens sent to a vault without an order in the 
 
 Refused: `multicall`, `makeExternalCalls`, `sendNativeToken`, `setSavedCallbackContract`, `createTwapOrder` (could come later), `createShift`, `executeAtomicWithdrawal`, `claimAffiliateRewards`, `claimUiFees`, `setUiFeeFactor`.
 
+**As built in `VenuePolicy` v1.0.0 (22 December 2026)**, with these changes from the plan above:
+- `updateOrder` is refused, not allowed: it can raise an order's size after the policy checked its leverage, and the policy can't read the order. To change an order, cancel it and create a new one.
+- `createDeposit` and `createWithdrawal` (GM liquidity) are left for a later version.
+- An increase order's collateral is what the batch sent to the OrderVault, not the order's `initialCollateralDeltaAmount`: GMX ignores that number for increase orders (`OrderUtils.createOrder` reads `orderVault.recordTransferIn`).
+- `cancellationReceiver` may also be zero, which GMX treats as the order's account.
+- Swap paths must be empty, and only market and limit increases and market, limit and stop-loss decreases may be created.
+- **Arbitrum Sepolia's markets differ from GMX's SDK.** The SDK's [WETH-USDC] and [BTC-USDC] markets aren't in the DataStore (`createOrder` reverts with `EmptyMarket`). The Reader's `getMarkets()` lists [WETH-USDC.SG] `0xb6fC…0Bcc` and [BTC-USDC.SG] `0x3A83…bBCf`, with USDC.SG `0x3253…9773` as the stablecoin; those are in the table. Fuji's three markets (AVAX, ETH, BTC against USDC `0x3eBD…725F`) match the SDK.
+
 ### Venus core pool (BNB testnet)
 
 Venus sends everything to the caller, so the plain functions are safe by construction. The "Behalf" variants are the ones that move money elsewhere.

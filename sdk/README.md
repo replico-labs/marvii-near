@@ -48,8 +48,6 @@ const link = permissionLink({
   idleDays: 3,        // or after this long unused
   grant: {
     near_venues: [{ receiver_id: 'wrap.testnet', method: 'near_deposit' }],
-    evm_venues: [{ chain_id: 84532, to: '0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27', selector: '0x617ba037' }],
-    evm_self: '{evm_self}',
     caps: [{ asset: 'near', daily: '50000000000000000000000' }],
   },
   returnUrl: 'https://example.com/connected',   // optional: the page sends the owner back with ?wallet=&key_id=
@@ -88,7 +86,7 @@ const r = await agent.execute(nearCall('wrap.testnet', 'near_deposit', {}, '1000
 
 - NEAR calls run as the wallet.
 - For other chains, `execute` returns the MPC signature over the transaction the extension built or checked. The agent then broadcasts it. `near/agent/*.mjs` shows this for EVM, Solana, TON, Stellar, TRON, XRPL, Bitcoin-style chains and Hyperliquid.
-- Action builders: `nearCall`, `evmTx`, `solTx`, `tonTx`, `tronTx`, `stellarTx`, `xrplTx`, `utxoPay`, `seaportOrder`, `hlOrder`, `hlCancel`, `hlLeverage`, `intentsDeposit`, `polymarketOrder`, `phoenixOrder` (Phoenix perps orders signed by the account's trading key for an isolated subaccount; `solTx` takes `traders` for the account's own Phoenix trader accounts).
+- Action builders: `nearCall`, `evmTx`, `solTx`, `tonTx`, `tronTx`, `stellarTx`, `xrplTx`, `utxoPay`, `hlOrder`, `hlCancel`, `hlLeverage`, `intentsDeposit`, `opinionOrder`, `opinionSafeTx`, `opinionApiKey`, `phoenixOrder` (Phoenix perps orders signed by the account's trading key for an isolated subaccount; `solTx` takes `traders` for the account's own Phoenix trader accounts).
 - Top-ups between chains (NEAR Intents, mainnet): `agent.topUpQuote(...)` gets 1Click's signed quote; `intentsDeposit(quote, evmTx({...}))` wraps the transfer of the quoted amount to its deposit address. The extension checks 1Click's signature and that the swap pays and refunds only the wallet's own addresses, then signs. Broadcast it, then `agent.topUpSubmit(txHash, depositAddress)` and `agent.topUpStatus(depositAddress)`. `near/agent/intents.mjs` shows the whole flow. `OutLayerSigner` signs top-ups too: the module accepts `intents_deposit` only around a deposit action of a known type.
 - Over the cap: the relayer returns `pending_id`. The owner can approve that exact request with the passkey, and `agent.waitForOwner(pendingId)` waits for the answer.
 - A new contract or recipient: if the grant allows proposals, `agent.propose(action)` queues it behind the extension's delay, during which the owner can cancel.

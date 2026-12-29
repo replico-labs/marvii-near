@@ -621,6 +621,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "defuse-global-deployer"
+version = "0.2.0"
+source = "git+https://github.com/near/intents?rev=32cd1f9788a347908164fbcc56525dc6542f158f#32cd1f9788a347908164fbcc56525dc6542f158f"
+dependencies = [
+ "borsh",
+ "cfg_eval",
+ "defuse-borsh-utils",
+ "defuse-digest",
+ "defuse-serde-utils",
+ "near-account-id",
+ "near-kit",
+ "serde",
+ "serde_with",
+ "thiserror",
+]
+
+[[package]]
 name = "defuse-io-utils"
 version = "0.1.0"
 source = "git+https://github.com/near/intents?rev=32cd1f9788a347908164fbcc56525dc6542f158f#32cd1f9788a347908164fbcc56525dc6542f158f"
@@ -1860,8 +1877,10 @@ name = "marvii-near-devtool"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bs58 0.5.1",
  "defuse-crypto",
+ "defuse-global-deployer",
  "defuse-wallet",
  "defuse-wallet-sdk",
  "defuse-wallet-webauthn",

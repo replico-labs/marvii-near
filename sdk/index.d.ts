@@ -88,7 +88,6 @@ export declare function tonTx(tx: object): Action;
 export declare function tronTx(tx: object): Action;
 export declare function stellarTx(tx: object): Action;
 export declare function xrplTx(tx: object): Action;
-export declare function seaportOrder(order: object): Action;
 export declare function utxoPay(p: object): Action;
 export interface TopUpQuote {
   /** The exact JSON 1Click signed, and its signature. */
@@ -103,7 +102,14 @@ export interface TopUpQuote {
   deadline: string;
   time_estimate_s: number;
 }
-export declare function polymarketOrder(order: { exchange: string; salt: string; maker: string; signer: string; taker: string; token_id: string; maker_amount: string; taker_amount: string; expiration: number; nonce: string; fee_rate_bps: string; side: 0 | 1; signature_type: 0 }): Action;
+export declare function opinionOrder(order: { exchange: string; salt: string; maker: string; signer: string; taker: string; token_id: string; maker_amount: string; taker_amount: string; expiration: number; nonce: string; fee_rate_bps: string; side: 0 | 1; signature_type: 0 }): Action;
+export type OpinionSafeCall =
+  | { kind: 'approve_usdt'; amount: string }
+  | { kind: 'approve_shares'; approved: boolean }
+  | { kind: 'pay_back'; to: string; amount: string }
+  | { kind: 'redeem'; condition_id: string; index_sets: string[] };
+export declare function opinionSafeTx(call: OpinionSafeCall, safeTxGas: number, nonce: number): { type: 'opinion_safe_tx'; call: OpinionSafeCall; safe_tx_gas: number; nonce: number };
+export declare function opinionApiKey(action: 'create' | 'get' | 'delete', timestamp: string): { type: 'opinion_api_key'; action: string; timestamp: string };
 export declare function intentsDeposit(q: { quote: string; signature: string }, action: Action): Action;
 export declare function hlOrder(o: object): Action;
 export declare function hlCancel(o: object): Action;

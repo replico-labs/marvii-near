@@ -5,7 +5,8 @@
 //! hash, the account ID and the proof all come from `defuse-wallet` itself.
 
 use defuse_crypto::p256::{P256CompressedPublicKey, P256Signature};
-use defuse_wallet::{GlobalContractId, RequestMessage, State, StateInit, StateInitV1};
+pub use defuse_wallet::{GlobalContractId, StateInit};
+use defuse_wallet::{RequestMessage, State, StateInitV1};
 use defuse_wallet_webauthn::{WalletWebauthnProof, webauthn::WebauthnAssertion};
 use p256::ecdsa::{Signature, VerifyingKey};
 use wasm_bindgen::prelude::*;
@@ -30,7 +31,22 @@ pub fn compress_public_key(sec1_hex: &str) -> Result<String, String> {
     Ok(hex::encode(P256CompressedPublicKey::from(&key).0))
 }
 
-pub fn state_init(code_hash_hex: &str, public_key_hex: &str, extension: &str) -> Result<StateInit, String> {
+/// Where a wallet's code comes from. 64 hex characters: a code hash, fixed
+/// for good (the wallets created before 26 December 2026). Anything else:
+/// the account of our Global Deployer instance (near/intents
+/// `global-deployer`), whose code the owner can replace for every wallet on
+/// it at once; the wallet keeps its address, key, nonces and extensions.
+/// The choice is part of the address, so each wallet stays on the one it was
+/// created with.
+pub fn code_id(code: &str) -> Result<GlobalContractId, String> {
+    let h = code.trim_start_matches("0x");
+    if h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(GlobalContractId::CodeHash(hex32(h)?));
+    }
+    Ok(GlobalContractId::AccountId(code.parse::<defuse_wallet::AccountId>().map_err(|_| err("not a code hash or an account"))?))
+}
+
+pub fn state_init(code: &str, public_key_hex: &str, extension: &str) -> Result<StateInit, String> {
     let pk: [u8; 33] = hex::decode(compress_public_key(public_key_hex)?)
         .map_err(err)?
         .try_into()
@@ -38,15 +54,67 @@ pub fn state_init(code_hash_hex: &str, public_key_hex: &str, extension: &str) ->
     let extension = extension.parse::<defuse_wallet::AccountId>().map_err(err)?;
     // Same as WalletBuilder::new().extension(..).build(..) in the SDK.
     Ok(StateInit::V1(StateInitV1 {
-        code: GlobalContractId::CodeHash(hex32(code_hash_hex)?),
+        code: code_id(code)?,
         data: State::new(P256CompressedPublicKey(pk)).extensions([extension]).as_storage(),
     }))
 }
 
 /// The wallet's account ID (`0s…`), known before it exists on-chain.
+/// `code` is a code hash (hex) or our deployer instance's account (`code_id`).
 #[wasm_bindgen]
-pub fn wallet_account_id(code_hash_hex: &str, public_key_hex: &str, extension: &str) -> Result<String, String> {
-    Ok(state_init(code_hash_hex, public_key_hex, extension)?.derive_account_id().to_string())
+pub fn wallet_account_id(code: &str, public_key_hex: &str, extension: &str) -> Result<String, String> {
+    Ok(state_init(code, public_key_hex, extension)?.derive_account_id().to_string())
+}
+
+/// A wallet v2 key message (`near/wallet`, `KeyMessage`), as JSON:
+/// `{chain_id, signer_id, nonce, expires_at_ms, action}` where `action` is
+/// `{type: "propose", change: {type: "add" | "remove", key}}` or
+/// `{type: "cancel", id}`. Returns the 32 bytes the passkey signs:
+/// `SHA-256("MARVII_WALLET_KEYS/V1" || borsh(msg))`. The borsh bytes are
+/// written out here by hand; a shared vector checks them against the wallet.
+#[wasm_bindgen]
+pub fn key_message_hash(msg_json: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let v: serde_json::Value = serde_json::from_str(msg_json).map_err(err)?;
+    fn s<'a>(v: &'a serde_json::Value, k: &str) -> Result<&'a str, String> {
+        v[k].as_str().ok_or_else(|| err(format!("{k}: expected a string")))
+    }
+    fn n(v: &serde_json::Value, k: &str) -> Result<u64, String> {
+        v[k].as_u64().ok_or_else(|| err(format!("{k}: expected a number")))
+    }
+    fn string(b: &mut Vec<u8>, x: &str) {
+        b.extend((x.len() as u32).to_le_bytes());
+        b.extend(x.as_bytes());
+    }
+    let mut b = b"MARVII_WALLET_KEYS/V1".to_vec();
+    string(&mut b, s(&v, "chain_id")?);
+    string(&mut b, s(&v, "signer_id")?.parse::<defuse_wallet::AccountId>().map_err(err)?.as_str());
+    b.extend(n(&v, "nonce")?.to_le_bytes());
+    b.extend(n(&v, "expires_at_ms")?.to_le_bytes());
+    let a = &v["action"];
+    match s(a, "type")? {
+        "propose" => {
+            b.push(0);
+            let c = &a["change"];
+            b.push(match s(c, "type")? {
+                "add" => 0,
+                "remove" => 1,
+                _ => return Err(err("change: add or remove")),
+            });
+            let key = s(c, "key")?;
+            if hex::decode(key).map_err(err)?.len() != 33 {
+                return Err(err("key: expected 33 bytes"));
+            }
+            string(&mut b, key);
+        }
+        "cancel" => {
+            b.push(1);
+            let id = u32::try_from(n(a, "id")?).map_err(err)?;
+            b.extend(id.to_le_bytes());
+        }
+        _ => return Err(err("action: propose or cancel")),
+    }
+    Ok(hex::encode(Sha256::digest(&b)))
 }
 
 /// Parses a request message (the wallet's JSON form) and returns its
@@ -88,14 +156,53 @@ pub fn make_proof(authenticator_data_hex: &str, client_data_json: &str, der_sign
 /// reaches the relayer.
 #[wasm_bindgen]
 pub fn verify_proof(public_key_hex: &str, msg_json: &str, proof: &str) -> Result<bool, String> {
-    use defuse_wallet::SignatureSchema;
-    use defuse_wallet_webauthn::{WalletWebauthn, p256::P256, webauthn::IgnoreUserVerification};
-    let pk: [u8; 33] = hex::decode(compress_public_key(public_key_hex)?)
-        .map_err(err)?
-        .try_into()
-        .map_err(|_| err("bad public key"))?;
     let msg: RequestMessage = serde_json::from_str(msg_json).map_err(err)?;
-    Ok(WalletWebauthn::<P256, IgnoreUserVerification>::verify_request_msg(&P256CompressedPublicKey(pk), &msg, proof))
+    verify_hash_proof(public_key_hex, &msg.hash(), proof)
+}
+
+/// The passkey a proof names (wallet v2: `"key"`, compressed hex), if any.
+/// A proof that names none was made by the wallet's first passkey.
+#[wasm_bindgen]
+pub fn proof_key(proof: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(proof).ok()?.get("key")?.as_str().map(str::to_lowercase)
+}
+
+/// Checks a WebAuthn proof over `hash` by the key the proof names, or by
+/// `public_key_hex` (the wallet's first passkey) if it names none. Whether a
+/// named key is on the wallet is for the wallet to check (`m_keys`).
+pub fn verify_hash_proof(public_key_hex: &str, hash: &[u8; 32], proof: &str) -> Result<bool, String> {
+    use defuse_crypto::Curve;
+    use defuse_wallet_webauthn::webauthn::{IgnoreUserVerification, Webauthn, p256::P256};
+    let mut v: serde_json::Value = serde_json::from_str(proof).map_err(err)?;
+    let named = v.as_object_mut().ok_or("proof: expected an object")?.remove("key");
+    let key = match named {
+        Some(serde_json::Value::String(k)) => k,
+        Some(_) => return Err(err("proof: key must be hex")),
+        None => compress_public_key(public_key_hex)?,
+    };
+    let pk: [u8; 33] = hex::decode(compress_public_key(&key)?).map_err(err)?.try_into().map_err(|_| err("bad public key"))?;
+    let proof: WalletWebauthnProof<P256Signature> = serde_json::from_value(v).map_err(err)?;
+    let Ok(pk) = <defuse_crypto::p256::P256 as Curve>::PublicKey::try_from(&P256CompressedPublicKey(pk)) else {
+        return Ok(false);
+    };
+    let Ok(sig) = <defuse_crypto::p256::P256 as Curve>::Signature::try_from(proof.signature) else {
+        return Ok(false);
+    };
+    Ok(Webauthn::<P256, IgnoreUserVerification>::verify(&pk, hash, &proof.assertion, &sig))
+}
+
+/// A wallet's first passkey from its `w_public_key` view (`p256:<base58>`),
+/// as compressed hex.
+#[wasm_bindgen]
+pub fn first_key_hex(display: &str) -> Result<String, String> {
+    let k: P256CompressedPublicKey = display.parse().map_err(err)?;
+    Ok(hex::encode(k.0))
+}
+
+/// The same for a wallet v2 key message (`key_message_hash`).
+pub fn verify_key_proof(public_key_hex: &str, key_msg_json: &str, proof: &str) -> Result<bool, String> {
+    let h: [u8; 32] = hex::decode(key_message_hash(key_msg_json)?).map_err(err)?.try_into().map_err(|_| err("hash"))?;
+    verify_hash_proof(public_key_hex, &h, proof)
 }
 
 /// The EVM address for an MPC derived key (`secp256k1:<base58 of x||y>`,

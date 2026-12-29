@@ -298,7 +298,7 @@ export class MarviiAgent {
 
 /** A call from the wallet to a NEAR contract; `deposit` in yoctoNEAR. */
 export const nearCall = (receiverId, method, args = {}, deposit = '0') => ({ type: 'near_call', receiver_id: receiverId, method, args: JSON.stringify(args), deposit: String(deposit) });
-/** An EIP-1559 transaction for the wallet's EVM address (all fields as the chain needs them). */
+/** An EIP-1559 transaction for the wallet's EVM address (all fields as the chain needs them): transfers to listed recipients, and Opinion's approvals. Other EVM venues are the smart account's. */
 export const evmTx = (tx) => ({ type: 'evm_tx', tx: { value: '0', data: '0x', ...tx, value: String(tx.value ?? '0') } });
 /** Solana instructions (see near/agent/solana.mjs); the extension compiles the message. */
 export const solTx = ({ recentBlockhash, instructions, atas = [], obligations = [], traders = [] }) => ({ type: 'sol_tx', recent_blockhash: recentBlockhash, instructions, atas, obligations, traders });
@@ -309,10 +309,25 @@ export const tonTx = (tx) => ({ type: 'ton_tx', tx });
 export const tronTx = (tx) => ({ type: 'tron_tx', tx });
 export const stellarTx = (tx) => ({ type: 'stellar_tx', tx });
 export const xrplTx = (tx) => ({ type: 'xrpl_tx', tx });
-/** A Polymarket order (Polygon) for the wallet's EVM key to sign (EIP-712); the account is maker and signer. */
-export const polymarketOrder = (order) => ({ type: 'polymarket_order', order });
-/** A Seaport listing for the wallet's EVM key to sign (EIP-712). */
-export const seaportOrder = (order) => ({ type: 'seaport_order', order });
+/** An Opinion order (BNB Chain) for the wallet's EVM key to sign (EIP-712): maker the grant's Opinion Safe, signer the account, signature_type 2. */
+export const opinionOrder = (order) => ({ type: 'opinion_order', order });
+/** A Safe transaction of the grant's Opinion Safe, built by the extension from `call`:
+ *  { kind: 'approve_usdt', amount } | { kind: 'approve_shares', approved }
+ *  | { kind: 'pay_back', to, amount } | { kind: 'redeem', condition_id, index_sets }. */
+export const opinionSafeTx = (call, safeTxGas, nonce) => ({ type: 'opinion_safe_tx', call, safe_tx_gas: safeTxGas, nonce });
+/** Opinion's API-key request ('create', 'get' or 'delete'), timestamp in Unix seconds as a string. */
+export const opinionApiKey = (action, timestamp) => ({ type: 'opinion_api_key', action, timestamp });
+/**
+ * Aster perps (the extension's aster.rs). The extension signs the request's
+ * parameter string itself, in this order; send them to Aster the same way.
+ * Orders, cancels and leverage are signed by the agent key (path `aster`),
+ * the agent approval by the account's EVM key.
+ */
+export const asterOrder = ({ symbol, isBuy, tif, quantity, price, reduceOnly = false, nonce }) =>
+  ({ type: 'aster_order', symbol, is_buy: isBuy, tif, quantity, price, reduce_only: reduceOnly, nonce });
+export const asterCancel = ({ symbol, orderId, nonce }) => ({ type: 'aster_cancel', symbol, order_id: orderId, nonce });
+export const asterLeverage = ({ symbol, leverage, nonce }) => ({ type: 'aster_leverage', symbol, leverage, nonce });
+export const asterApproveAgent = ({ agentName, expiredMs, nonce }) => ({ type: 'aster_approve_agent', agent_name: agentName, expired_ms: expiredMs, nonce });
 /** Hyperliquid (testnet) order, cancel and leverage. */
 export const hlOrder = (o) => ({ type: 'hl_order', ...o });
 export const hlCancel = (o) => ({ type: 'hl_cancel', ...o });

@@ -1,6 +1,15 @@
 //! Testnet tool for the Marvii NEAR wallet (hackathon).
 //!
-//!   devtool publish-wallet <wallet.wasm>         deploy the wallet code as an immutable global contract
+//!   devtool publish-wallet <wallet.wasm>         deploy the wallet code as an immutable global contract (the first wallets)
+//!   devtool publish-deployer <gd.wasm> <wallet.wasm>  our Global Deployer instance holding the wallet code (upgradable)
+//!   devtool upgrade-wallet <wallet.wasm>         the owner approves new wallet code on the instance, then deploys it
+//!   devtool wallet-code                          the instance's owner, current and approved code hashes
+//!   devtool timelock-create <timelock.wasm> <account> <proposer> <guardian,...> <delay_ms>  a keyless time-lock account
+//!   devtool upgrade-queue <wallet.wasm>          the proposer queues new wallet code on the time-lock (MARVII_TIMELOCK)
+//!   devtool upgrade-execute <id> <wallet.wasm>   after the delay: run the approval, then deploy the code
+//!   devtool timelock-e2e <gd.wasm> <v1.wasm> <v2.wasm> <timelock.wasm>  sandbox only: upgrades through the time-lock
+//!   devtool upgrade-e2e <gd.wasm> <v1.wasm> <v2.wasm>  sandbox only: a wallet keeps its state across an upgrade
+//!   devtool keys-e2e <gd.wasm> <v1.wasm> <marvii-v2.wasm>  sandbox only: upgrade to wallet v2, add a passkey, remove the first
 //!   devtool deploy-extension <extension.wasm>    create the extension's account, deploy and initialize it
 //!   devtool e2e                                  passkey wallet + agent session + Chain Signatures request
 //!   devtool outlayer-upload <module.wasm>        publish the agent's OutLayer module on FastFS
@@ -33,14 +42,6 @@ fn signer() -> String { env_or("MARVII_NEAR_SIGNER", "v1.signer-prod.testnet") }
 fn queue_delay_ms() -> u64 { env_or("MARVII_QUEUE_DELAY_MS", "600000").parse().expect("MARVII_QUEUE_DELAY_MS") }
 fn sandbox() -> bool { std::env::var("MARVII_NEAR_SANDBOX").is_ok() }
 const CHAIN_ID: u64 = 84532; // Base Sepolia: only signed here, never broadcast
-/// Hoodi (Lido's testnet) and the contracts the demo grant names there and
-/// on Base Sepolia (checked on-chain; see the grant). Lowercase, as caps are.
-const HOODI: u64 = 560048;
-const LIDO_STETH: &str = "0x3508a952176b3c15387c97be809eaffb1982176a";
-const LIDO_WSTETH: &str = "0x7e99ee3c66636de415d2d7c880938f2f40f94de4";
-const LIDO_QUEUE: &str = "0xfe56573178f1bcdf53f01a6e9977670dcbbd9186";
-const SEAPORT: &str = "0x0000000000000068f116a894984e2db1123eb395";
-const TEST_NFT: &str = "0xff67823ccb8d504d0627609f4d1dca86b2b51c43";
 
 fn keys_dir() -> Result<PathBuf> {
     Ok(PathBuf::from(std::env::var("MARVII_NEAR_KEYS").context("set MARVII_NEAR_KEYS")?))
@@ -91,6 +92,23 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("publish-wallet") => publish_wallet(&args[2]).await,
+        Some("publish-deployer") => publish_deployer(args.get(2).context("global deployer wasm")?, args.get(3).context("wallet wasm")?).await.map(|_| ()),
+        Some("upgrade-wallet") => upgrade_wallet(args.get(2).context("new wallet wasm")?).await,
+        Some("wallet-code") => wallet_code_status().await,
+        Some("timelock-create") => timelock_create(
+            args.get(2).context("time-lock wasm")?,
+            args.get(3).context("account")?,
+            args.get(4).context("proposer")?,
+            args.get(5).context("guardians (comma-separated, or -)")?,
+            args.get(6).context("delay in ms")?.parse()?,
+        )
+        .await
+        .map(|_| ()),
+        Some("upgrade-queue") => upgrade_queue(args.get(2).context("wallet wasm")?).await.map(|_| ()),
+        Some("upgrade-execute") => upgrade_execute(args.get(2).context("queued id")?.parse()?, args.get(3).context("wallet wasm")?).await,
+        Some("timelock-e2e") => timelock_e2e(args.get(2).context("gd wasm")?, args.get(3).context("v1 wasm")?, args.get(4).context("v2 wasm")?, args.get(5).context("time-lock wasm")?).await,
+        Some("keys-e2e") => keys_e2e(args.get(2).context("global deployer wasm")?, args.get(3).context("wallet v1 wasm")?, args.get(4).context("Marvii wallet v2 wasm")?).await,
+        Some("upgrade-e2e") => upgrade_e2e(args.get(2).context("global deployer wasm")?, args.get(3).context("wallet v1 wasm")?, args.get(4).context("wallet v2 wasm")?).await,
         Some("rotate-key") => rotate_key(&args[2]).await,
         Some("deploy-extension") => deploy_extension(&args[2]).await,
         Some("upgrade-extension") => upgrade_extension(&args[2]).await,
@@ -353,6 +371,453 @@ async fn publish_wallet(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// The wallet code new wallets use: our deployer instance (`wallet_code.txt`)
+/// once `publish-deployer` has run, else the fixed code hash.
+fn wallet_code() -> Result<String> {
+    let dir = keys_dir()?;
+    for f in ["wallet_code.txt", "wallet_code_hash.txt"] {
+        if let Ok(s) = fs::read_to_string(dir.join(f)) {
+            if !s.trim().is_empty() {
+                return Ok(s.trim().to_string());
+            }
+        }
+    }
+    bail!("publish the wallet code first (publish-deployer or publish-wallet)")
+}
+
+fn code_id(code: &str) -> Result<GlobalContractId> {
+    marvii_near_core::code_id(code).map_err(|e| anyhow!(e))
+}
+
+/// Our deployer instance's account (`wallet_code.txt`).
+fn deployer_instance() -> Result<String> {
+    let s = fs::read_to_string(keys_dir()?.join("wallet_code.txt")).context("no wallet_code.txt: run publish-deployer first")?;
+    Ok(s.trim().to_string())
+}
+
+/// How much NEAR to attach to `gd_deploy` (unused NEAR is refunded):
+/// publishing global code burns NEAR per byte.
+fn gd_deposit() -> NearToken {
+    NearToken::from_near(env_or("MARVII_GD_DEPOSIT_NEAR", "50").parse().expect("MARVII_GD_DEPOSIT_NEAR"))
+}
+
+/// Our Global Deployer instance, holding the wallet code (near/NEXT.md task 1):
+/// 1. near/intents' Global Deployer code, published by hash (immutable).
+///    near/intents publishes v0.2.0 on testnet and mainnet itself; set
+///    MARVII_GD_PUBLISHED=1 to skip this when our build's hash matches theirs.
+/// 2. A deterministic account running it, with `owner_id` (the deployer
+///    account, or MARVII_WALLET_CODE_OWNER, e.g. a time-lock), index 1 and
+///    the wallet's hash pre-approved. Its account ID is the permanent name of
+///    "Marvii wallet code": wallets point at it, not at a hash.
+/// 3. `gd_deploy(<wallet wasm>)` on it (anyone may call it; the code must
+///    match the approved hash).
+async fn publish_deployer(gd_path: &str, wallet_path: &str) -> Result<String> {
+    publish_deployer_at(gd_path, wallet_path, 1).await
+}
+
+/// `index` picks the instance (its address); 1 is ours. The sandbox test
+/// uses a fresh one each run.
+async fn publish_deployer_at(gd_path: &str, wallet_path: &str, index: u32) -> Result<String> {
+    use defuse_global_deployer::{AsWrap, State as GdState, client::GlobalDeployerContract};
+    use near_kit::protocol::{GlobalContractId as KitCode, StateInit, StateInitV1};
+    let gd = fs::read(gd_path)?;
+    let wallet = fs::read(wallet_path)?;
+    let (gd_hash, wallet_hash) = (code_hash(&gd), code_hash(&wallet));
+    let deployer = Key::load("deployer")?;
+    let near = deployer.near()?;
+    if std::env::var("MARVII_GD_PUBLISHED").is_err() {
+        let out = near.publish(gd, PublishMode::Immutable).wait_until::<Final>().await?;
+        if !out.is_success() {
+            bail!("publishing the Global Deployer failed: {:?}", out.failure_message());
+        }
+        println!("Global Deployer code published, hash {} (base58 {})", hex::encode(gd_hash), bs58::encode(gd_hash).into_string());
+    }
+    let owner = env_or("MARVII_WALLET_CODE_OWNER", &deployer.account_id);
+    let state = GdState::owner(owner.parse::<near_kit::AccountId>()?).with_index(index).pre_approve(wallet_hash);
+    let si = StateInit::V1(StateInitV1 { code: KitCode::CodeHash(gd_hash.into()), data: state.as_storage() });
+    let instance = si.derive_account_id();
+    let out = near.state_init(si, NearToken::ZERO).send().wait_until::<Final>().await?;
+    if !out.is_success() {
+        bail!("creating the instance failed: {:?}", out.failure_message());
+    }
+    let out = near
+        .transaction(instance.as_str())
+        .add_action(GlobalDeployerContract::gd_deploy(AsWrap::new(wallet)).deposit(gd_deposit()).gas(Gas::from_tgas(290)))
+        .wait_until::<Final>()
+        .await?;
+    if !out.is_success() {
+        bail!("gd_deploy failed: {:?}", out.failure_message());
+    }
+    fs::write(keys_dir()?.join("wallet_code.txt"), instance.as_str())?;
+    println!("wallet code {} on instance {instance} (owner {owner}), tx {}", hex::encode(wallet_hash), out.transaction_hash());
+    Ok(instance.to_string())
+}
+
+/// Creates `account` (a sub-account of the deployer's) holding the
+/// time-lock, in one transaction that adds no access key: nobody can ever
+/// sign for it, so its code and state change only through its own methods.
+/// It gets 2 NEAR: about 0.7 for its code's storage, the rest for its queue
+/// and the 1 yoctoNEAR each deployer call needs.
+async fn timelock_create(wasm: &str, account: &str, proposer: &str, guardians: &str, delay_ms: u64) -> Result<String> {
+    let near = Key::load("deployer")?.near()?;
+    let instance = deployer_instance()?;
+    let guardians: Vec<&str> = if guardians == "-" { vec![] } else { guardians.split(',').collect() };
+    let out = near
+        .transaction(account)
+        .create_account()
+        .transfer(NearToken::from_near(2))
+        .deploy(fs::read(wasm)?)
+        .call("new")
+        .args(json!({ "deployer": instance, "proposer": proposer, "guardians": guardians, "delay_ms": delay_ms }))
+        .gas(Gas::from_tgas(30))
+        .send()
+        .wait_until::<Final>()
+        .await?;
+    if !out.is_success() {
+        bail!("creating the time-lock failed: {:?}", out.failure_message());
+    }
+    let keys = near.rpc().view_access_key_list(&account.parse()?, near_kit::rpc::BlockReference::Finality(near_kit::rpc::Finality::Final)).await?;
+    if !keys.keys.is_empty() {
+        bail!("{account} has access keys: it must have none");
+    }
+    println!("time-lock {account} for {instance} (proposer {proposer}, {} guardians, delay {delay_ms} ms), no access keys, tx {}", guardians.len(), out.transaction_hash());
+    println!("next: the instance's owner calls gd_transfer_ownership({account})");
+    Ok(account.to_string())
+}
+
+fn timelock() -> Result<String> {
+    std::env::var("MARVII_TIMELOCK").context("MARVII_TIMELOCK: the time-lock's account")
+}
+
+/// The proposer (the deployer key here; a multisig before mainnet) queues
+/// approval of new wallet code. Returns the queued id.
+async fn upgrade_queue(path: &str) -> Result<u64> {
+    let new_hash = code_hash(&fs::read(path)?);
+    let near = Key::load("deployer")?.near()?;
+    let (_, old, _) = gd_hashes(&near, &deployer_instance()?).await?;
+    let action = json!({ "type": "approve", "old_hash": old.trim_start_matches("0x"), "new_hash": hex::encode(new_hash) });
+    let out = near.call(timelock()?.as_str(), "queue").args(json!({ "action": action })).deposit(NearToken::from_yoctonear(1)).gas(Gas::from_tgas(20)).send().wait_until::<Final>().await?;
+    if !out.is_success() {
+        bail!("queue failed: {:?}", out.failure_message());
+    }
+    let id: u64 = out.json()?;
+    let q: Value = near.view::<Vec<Value>>(timelock()?.as_str(), "list").await?.into_iter().find(|q| q["id"] == id).context("queued")?;
+    println!("queued {id}: wallet code {old} -> {}, ready at {} ms", hex::encode(new_hash), q["ready_at_ms"]);
+    Ok(id)
+}
+
+/// After the delay: anyone runs the queued approval, then deploys the code.
+async fn upgrade_execute(id: u64, path: &str) -> Result<()> {
+    use defuse_global_deployer::{AsWrap, client::GlobalDeployerContract};
+    let wasm = fs::read(path)?;
+    let near = Key::load("deployer")?.near()?;
+    let instance = deployer_instance()?;
+    let out = near.call(timelock()?.as_str(), "execute").args(json!({ "id": id })).gas(Gas::from_tgas(60)).send().wait_until::<Final>().await?;
+    let ok: bool = out.is_success() && out.json::<Option<bool>>().ok().flatten().unwrap_or(true);
+    let (_, _, approved) = gd_hashes(&near, &instance).await?;
+    if !ok || approved.trim_start_matches("0x") != hex::encode(code_hash(&wasm)) {
+        bail!("the approval did not land: {:?}", out.failure_message());
+    }
+    let out = near
+        .transaction(instance.as_str())
+        .add_action(GlobalDeployerContract::gd_deploy(AsWrap::new(wasm)).deposit(gd_deposit()).gas(Gas::from_tgas(290)))
+        .wait_until::<Final>()
+        .await?;
+    if !out.is_success() {
+        bail!("gd_deploy failed: {:?}", out.failure_message());
+    }
+    println!("wallet code on {instance} is now {approved}, tx {}", out.transaction_hash());
+    Ok(())
+}
+
+/// Sandbox only: our deployer instance owned by a time-lock. The old owner
+/// can no longer approve; an approval waits the delay; a guardian cancels
+/// one; after the delay anyone runs it and the code deploys.
+async fn timelock_e2e(gd: &str, v1: &str, v2: &str, tl_wasm: &str) -> Result<()> {
+    use defuse_global_deployer::{AsWrap, client::{GdApproveArgs, GlobalDeployerContract}};
+    if !sandbox() {
+        bail!("timelock-e2e changes the wallet code: run it on a local sandbox (MARVII_NEAR_SANDBOX=1)");
+    }
+    let check = |c: bool, what: &str| -> Result<()> {
+        println!("  {} {what}", if c { "ok  " } else { "FAIL" });
+        if c { Ok(()) } else { bail!("{what}") }
+    };
+    let instance = publish_deployer_at(gd, v1, u32::from_be_bytes(rand_bytes::<4>()) | 0x8000_0000).await?;
+    let deployer = Key::load("deployer")?;
+    let near = deployer.near()?;
+    let tl = format!("tl{}.{}", hex::encode(rand_bytes::<4>()), deployer.account_id);
+    // The deployer key proposes; guardian.<deployer> (never created) can't act here,
+    // so the proposer cancels in this test.
+    timelock_create(tl_wasm, &tl, &deployer.account_id, &format!("guardian.{}", deployer.account_id), 20_000).await?;
+    // SAFETY of the env var: this process is single-purpose and sets it once.
+    unsafe { std::env::set_var("MARVII_TIMELOCK", &tl) };
+    let cfg: Value = near.view(tl.as_str(), "config").await?;
+    check(cfg["min_delay_ms"].as_u64() == Some(20_000), "a test build with a short minimum delay")?;
+    let out = near.transaction(instance.as_str()).add_action(GlobalDeployerContract::gd_transfer_ownership(defuse_global_deployer::client::GdTransferOwnershipArgs { receiver_id: std::borrow::Cow::Owned(tl.parse()?) }).deposit(NearToken::from_yoctonear(1)).gas(Gas::from_tgas(10))).wait_until::<Final>().await?;
+    let (owner, old, _) = gd_hashes(&near, &instance).await?;
+    check(out.is_success() && owner == tl, "the instance is handed to the time-lock")?;
+    let old_hash: [u8; 32] = hex::decode(old.trim_start_matches("0x"))?.try_into().map_err(|_| anyhow!("code hash"))?;
+    let new_hash = code_hash(&fs::read(v2)?);
+    let out = near.transaction(instance.as_str()).add_action(GlobalDeployerContract::gd_approve(GdApproveArgs { old_hash, new_hash }).deposit(NearToken::from_yoctonear(1)).gas(Gas::from_tgas(10))).wait_until::<Final>().await?;
+    check(!out.is_success(), "the old owner can no longer approve code")?;
+    let cancelled = upgrade_queue(v2).await?;
+    let out = near.call(tl.as_str(), "cancel").args(json!({ "id": cancelled })).deposit(NearToken::from_yoctonear(1)).gas(Gas::from_tgas(10)).send().wait_until::<Final>().await?;
+    check(out.is_success() && near.view::<Vec<Value>>(tl.as_str(), "list").await?.is_empty(), "a queued approval can be cancelled")?;
+    let id = upgrade_queue(v2).await?;
+    let out = near.call(tl.as_str(), "execute").args(json!({ "id": id })).gas(Gas::from_tgas(60)).send().wait_until::<Final>().await?;
+    check(!out.is_success(), "it can't run before the delay")?;
+    let out = near.transaction(instance.as_str()).add_action(GlobalDeployerContract::gd_deploy(AsWrap::new(fs::read(v2)?)).deposit(gd_deposit()).gas(Gas::from_tgas(290))).wait_until::<Final>().await?;
+    check(!out.is_success(), "nor can the new code be deployed")?;
+    tokio::time::sleep(std::time::Duration::from_secs(23)).await;
+    upgrade_execute(id, v2).await?;
+    let (owner, code, _) = gd_hashes(&near, &instance).await?;
+    check(code.trim_start_matches("0x") == hex::encode(new_hash) && owner == tl, "after the delay, anyone runs it and the code deploys; the time-lock stays owner")?;
+    let tl_acc = near.rpc().view_account(&tl.parse()?, near_kit::rpc::BlockReference::Finality(near_kit::rpc::Finality::Final)).await?;
+    println!("  time-lock balance after: {} yoctoNEAR", tl_acc.amount.as_yoctonear());
+    println!("PASS: instance {instance} upgraded through time-lock {tl}");
+    Ok(())
+}
+
+async fn gd_hashes(near: &Near, instance: &str) -> Result<(String, String, String)> {
+    let owner: String = near.view(instance, "gd_owner_id").await?;
+    let code: String = near.view(instance, "gd_code_hash").await?;
+    let approved: String = near.view(instance, "gd_approved_hash").await?;
+    Ok((owner, code, approved))
+}
+
+/// The instance's owner, its current code hash, and any approved (pending)
+/// hash. Anyone can check these against a reproducible build of the source.
+async fn wallet_code_status() -> Result<()> {
+    let instance = deployer_instance()?;
+    let (owner, code, approved) = gd_hashes(&Key::load("deployer")?.near()?, &instance).await?;
+    println!("instance {instance}\n  owner    {owner}\n  code     {code}\n  approved {approved}");
+    Ok(())
+}
+
+/// An upgrade of every wallet on the instance: the owner approves the new
+/// code's hash (naming the current one, so a stale approval fails), then
+/// `gd_deploy` publishes it. Each wallet runs it on its next call, with the
+/// same address, passkey key, nonces and extensions. The new code must read
+/// the old code's stored state exactly: no migration runs.
+/// Testnet: the deployer account is the owner and does both. Before mainnet
+/// the owner is a time-lock, and the deploy waits out its delay.
+async fn upgrade_wallet(path: &str) -> Result<()> {
+    use defuse_global_deployer::{AsWrap, client::{GdApproveArgs, GlobalDeployerContract}};
+    let wasm = fs::read(path)?;
+    let new_hash = code_hash(&wasm);
+    let instance = deployer_instance()?;
+    let near = Key::load("deployer")?.near()?;
+    let (_, old, _) = gd_hashes(&near, &instance).await?;
+    let old_hash: [u8; 32] = hex::decode(old.trim_start_matches("0x"))?.try_into().map_err(|_| anyhow!("code hash"))?;
+    if old_hash == new_hash {
+        bail!("the instance already runs this code");
+    }
+    let out = near
+        .transaction(instance.as_str())
+        .add_action(GlobalDeployerContract::gd_approve(GdApproveArgs { old_hash, new_hash }).deposit(NearToken::from_yoctonear(1)).gas(Gas::from_tgas(10)))
+        .wait_until::<Final>()
+        .await?;
+    if !out.is_success() {
+        bail!("gd_approve failed: {:?}", out.failure_message());
+    }
+    let out = near
+        .transaction(instance.as_str())
+        .add_action(GlobalDeployerContract::gd_deploy(AsWrap::new(wasm)).deposit(gd_deposit()).gas(Gas::from_tgas(290)))
+        .wait_until::<Final>()
+        .await?;
+    if !out.is_success() {
+        bail!("gd_deploy failed: {:?}", out.failure_message());
+    }
+    println!("wallet code on {instance}: {} -> {}, tx {}", hex::encode(old_hash), hex::encode(new_hash), out.transaction_hash());
+    Ok(())
+}
+
+/// Sandbox only (MARVII_NEAR_SANDBOX): a wallet on the instance keeps its
+/// address, passkey key, nonces and extensions across an upgrade, needs no
+/// NEAR to be created (zero-balance account), and runs the new code at once.
+async fn upgrade_e2e(gd: &str, v1: &str, v2: &str) -> Result<()> {
+    use defuse_wallet::{Request, WalletOp};
+    use defuse_wallet_sdk::relayer::{WalletRelayRequest, WalletRelayer};
+    if !sandbox() {
+        bail!("upgrade-e2e changes the wallet code: run it on a local sandbox (MARVII_NEAR_SANDBOX=1)");
+    }
+    let instance = publish_deployer_at(gd, v1, u32::from_be_bytes(rand_bytes::<4>()) | 0x8000_0000).await?;
+    let near = Key::load("deployer")?.near()?;
+    let ext: defuse_wallet::AccountId = "ext-a.test.near".parse()?;
+    let extra: defuse_wallet::AccountId = "ext-b.test.near".parse()?;
+    let passkey = P256Key::from_bytes(&rand_bytes::<32>().into())?;
+    let sec1 = hex::encode(passkey.verifying_key().to_sec1_point(false).as_bytes());
+    let wallet: Wallet<WalletWebauthn<P256, IgnoreUserVerification>> = WalletBuilder::new()
+        .extension(ext.clone())
+        .build(code_id(&instance)?, MockWalletWebauthnSigner::new(passkey))
+        .with_chain_id(chain())
+        .with_client(near.clone())
+        .with_relayer(near.clone());
+    let id = wallet.account_id().to_string();
+    let check = |c: bool, what: &str| -> Result<()> {
+        println!("  {} {what}", if c { "ok  " } else { "FAIL" });
+        if c { Ok(()) } else { bail!("{what}") }
+    };
+    check(marvii_near_core::wallet_account_id(&instance, &sec1, ext.as_str()).map_err(|e| anyhow!(e))? == id, "core derives the same address as the SDK")?;
+    wallet.initialize().await.context("initialize")?;
+    let acc = near.rpc().view_account(&id.parse()?, near_kit::rpc::BlockReference::Finality(near_kit::rpc::Finality::Final)).await?;
+    check(acc.global_contract_account_id.as_ref().map(|a| a.as_str()) == Some(instance.as_str()), "the wallet runs the instance's code (by account, not hash)")?;
+    check(acc.amount.is_zero(), "created with no NEAR: fits the zero-balance account limit")?;
+    let meta = |near: Near, id: String| async move { near.view::<Value>(id.as_str(), "contract_source_metadata").await.map(|v| v["standards"].to_string()) };
+    let before = meta(near.clone(), id.clone()).await?;
+    println!("  v1 standards {before}");
+    // A passkey request on v1: add a second extension.
+    let (m1, p1) = wallet.sign(Request { internal: vec![WalletOp::AddExtension { account_id: extra.clone() }], external: vec![] }).await?;
+    let out = near.relay_wallet_msg(WalletRelayRequest::new(m1.clone(), p1.clone())).await?.status(&near).wait_until::<Final>().await?;
+    check(out.is_success(), "a passkey request on v1")?;
+    let pk1: String = near.view(id.as_str(), "w_public_key").await?;
+    let exts1: Value = near.view(id.as_str(), "w_extensions").await?;
+    // gd_deploy is open to anyone, but only for the hash the owner approved.
+    {
+        use defuse_global_deployer::{AsWrap, client::GlobalDeployerContract};
+        let out = near
+            .transaction(instance.as_str())
+            .add_action(GlobalDeployerContract::gd_deploy(AsWrap::new(fs::read(v2)?)).deposit(gd_deposit()).gas(Gas::from_tgas(290)))
+            .wait_until::<Final>()
+            .await?;
+        check(!out.is_success() && meta(near.clone(), id.clone()).await? == before, "code the owner hasn't approved can't be deployed")?;
+    }
+    upgrade_wallet(v2).await?;
+    let after = meta(near.clone(), id.clone()).await?;
+    println!("  v2 standards {after}");
+    check(after != before, "the wallet runs the new code right away")?;
+    let acc2 = near.rpc().view_account(&id.parse()?, near_kit::rpc::BlockReference::Finality(near_kit::rpc::Finality::Final)).await?;
+    check(acc2.global_contract_account_id == acc.global_contract_account_id, "same address and code pointer")?;
+    check(near.view::<String>(id.as_str(), "w_public_key").await? == pk1, "same passkey key")?;
+    check(near.view::<Value>(id.as_str(), "w_extensions").await? == exts1, "same extensions")?;
+    // The nonce used on v1 is still used: replaying that request fails.
+    let replay = near.relay_wallet_msg(WalletRelayRequest::new(m1, p1)).await;
+    let replayed = match replay {
+        Ok(s) => s.status(&near).wait_until::<Final>().await.map(|o| o.is_success()).unwrap_or(false),
+        Err(_) => false,
+    };
+    check(!replayed, "a request signed on v1 can't be replayed on v2 (nonces kept)")?;
+    let (m2, p2) = wallet.sign(Request { internal: vec![WalletOp::RemoveExtension { account_id: extra }], external: vec![] }).await?;
+    let out = near.relay_wallet_msg(WalletRelayRequest::new(m2, p2)).await?.status(&near).wait_until::<Final>().await?;
+    check(out.is_success(), "a new passkey request on v2")?;
+    check(near.view::<Value>(id.as_str(), "w_extensions").await? == json!([ext.as_str()]), "v2 changed the state v1 wrote")?;
+    println!("PASS: wallet {id} upgraded on {instance}");
+    Ok(())
+}
+
+/// A WebAuthn proof over `hash`, as an authenticator makes it (DER-signs
+/// sha256(authData || sha256(clientDataJSON))), naming the key if asked.
+fn webauthn_proof(k: &P256Key, hash: &[u8], named: bool) -> Result<String> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use defuse_crypto::p256::p256::ecdsa::{Signature, signature::Signer as _};
+    let cdj = format!(r#"{{"type":"webauthn.get","challenge":"{}","origin":"https://wallet.marvii.xyz","crossOrigin":false}}"#, URL_SAFE_NO_PAD.encode(hash));
+    let auth = [[0x11u8; 32].as_slice(), &[0x05, 0, 0, 0, 1]].concat();
+    let signed = [auth.as_slice(), Sha256::digest(cdj.as_bytes()).as_slice()].concat();
+    let sig: Signature = k.sign(&signed);
+    let der = hex::encode(sig.to_der().as_bytes());
+    let proof = marvii_near_core::make_proof(&hex::encode(&auth), &cdj, &der).map_err(|e| anyhow!(e))?;
+    if !named {
+        return Ok(proof);
+    }
+    let mut v: Value = serde_json::from_str(&proof)?;
+    v["key"] = hex::encode(k.verifying_key().to_sec1_point(true).as_bytes()).into();
+    Ok(v.to_string())
+}
+
+/// Sandbox only: a wallet created on near/intents' code moves to Marvii
+/// wallet v2 (`near/wallet`) through the deployer, then adds a second
+/// passkey and removes the first, each after the delay v2 was built with
+/// (build it with a short MARVII_KEY_DELAY_MS for this).
+async fn keys_e2e(gd: &str, v1: &str, v2: &str) -> Result<()> {
+    use defuse_wallet::{Request, WalletOp};
+    use defuse_wallet_sdk::relayer::{WalletRelayRequest, WalletRelayer};
+    if !sandbox() {
+        bail!("keys-e2e changes the wallet code: run it on a local sandbox (MARVII_NEAR_SANDBOX=1)");
+    }
+    let instance = publish_deployer_at(gd, v1, u32::from_be_bytes(rand_bytes::<4>()) | 0x8000_0000).await?;
+    let near = Key::load("deployer")?.near()?;
+    let ext: defuse_wallet::AccountId = "ext-a.test.near".parse()?;
+    let (a, b) = (P256Key::from_bytes(&rand_bytes::<32>().into())?, P256Key::from_bytes(&rand_bytes::<32>().into())?);
+    let hex_b = hex::encode(b.verifying_key().to_sec1_point(true).as_bytes());
+    let hex_a = hex::encode(a.verifying_key().to_sec1_point(true).as_bytes());
+    let wallet: Wallet<WalletWebauthn<P256, IgnoreUserVerification>> = WalletBuilder::new()
+        .extension(ext.clone())
+        .build(code_id(&instance)?, MockWalletWebauthnSigner::new(a.clone()))
+        .with_chain_id(chain())
+        .with_client(near.clone())
+        .with_relayer(near.clone());
+    let id = wallet.account_id().to_string();
+    let check = |c: bool, what: &str| -> Result<()> {
+        println!("  {} {what}", if c { "ok  " } else { "FAIL" });
+        if c { Ok(()) } else { bail!("{what}") }
+    };
+    wallet.initialize().await.context("initialize")?;
+    upgrade_wallet(v2).await?;
+    // A request signed by `k` (named or not), sent as the relayer would.
+    let request = |k: P256Key, named: bool, op: WalletOp| {
+        let (near, wallet) = (near.clone(), &wallet);
+        async move {
+            let (msg, _) = wallet.sign(Request { internal: vec![op], external: vec![] }).await?;
+            let hash = hex::decode(marvii_near_core::request_hash(&serde_json::to_string(&msg)?).map_err(|e| anyhow!(e))?)?;
+            let proof = webauthn_proof(&k, &hash, named)?;
+            let ok = match near.relay_wallet_msg(WalletRelayRequest::new(msg, proof)).await {
+                Ok(s) => s.status(&near).wait_until::<Final>().await.map(|o| o.is_success()).unwrap_or(false),
+                Err(_) => false,
+            };
+            anyhow::Ok(ok)
+        }
+    };
+    let add_ext = |n: &str| WalletOp::AddExtension { account_id: format!("{n}.test.near").parse().unwrap() };
+    check(request(a.clone(), false, add_ext("x1")).await?, "after the upgrade, the first passkey signs as before (v1 proof)")?;
+    let keys: Value = near.view(id.as_str(), "m_keys").await?;
+    println!("  v2 key delay {} ms", keys["delay_ms"]);
+    check(keys["keys"] == json!([hex_a]), "the wallet lists one passkey")?;
+    // A key message, signed by `k`, sent to m_execute_keys.
+    let key_msg = |k: P256Key, action: Value| {
+        let (near, id) = (near.clone(), id.clone());
+        async move {
+            let nonce = near.view::<Value>(id.as_str(), "m_keys").await?["nonce"].clone();
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
+            let msg = json!({ "chain_id": chain(), "signer_id": id, "nonce": nonce, "expires_at_ms": now + 600_000, "action": action });
+            let hash = hex::decode(marvii_near_core::key_message_hash(&msg.to_string()).map_err(|e| anyhow!(e))?)?;
+            let proof = webauthn_proof(&k, &hash, true)?;
+            let out = near.call(id.as_str(), "m_execute_keys").args(json!({ "msg": msg, "proof": proof })).gas(Gas::from_tgas(50)).send().wait_until::<Final>().await?;
+            anyhow::Ok(out.is_success())
+        }
+    };
+    let apply = |pid: u64| {
+        let (near, id) = (near.clone(), id.clone());
+        async move {
+            let out = near.call(id.as_str(), "m_apply_key_change").args(json!({ "id": pid })).gas(Gas::from_tgas(30)).send().wait_until::<Final>().await?;
+            anyhow::Ok(out.is_success())
+        }
+    };
+    let wait = |ms: u64| tokio::time::sleep(std::time::Duration::from_millis(ms + 3000));
+    let delay = keys["delay_ms"].as_u64().unwrap_or(0);
+    check(delay <= 60_000, "a short delay for this test (MARVII_KEY_DELAY_MS)")?;
+    check(!key_msg(b.clone(), json!({ "type": "propose", "change": { "type": "add", "key": hex_b } })).await?, "a passkey not on the wallet can't propose")?;
+    check(key_msg(a.clone(), json!({ "type": "propose", "change": { "type": "add", "key": hex_b } })).await?, "the first passkey proposes a second")?;
+    check(!request(b.clone(), true, add_ext("x2")).await?, "the second passkey doesn't work before the delay")?;
+    check(!apply(0).await?, "nor can the change be applied early")?;
+    wait(delay).await;
+    check(apply(0).await?, "applied after the delay")?;
+    check(request(b.clone(), true, add_ext("x3")).await?, "the second passkey signs a request")?;
+    check(key_msg(b.clone(), json!({ "type": "propose", "change": { "type": "remove", "key": hex_a } })).await?, "the second passkey proposes removing the first")?;
+    wait(delay).await;
+    check(apply(1).await?, "applied after the delay")?;
+    check(!request(a.clone(), false, add_ext("x4")).await?, "the first passkey no longer works")?;
+    check(request(b.clone(), true, add_ext("x5")).await?, "the second still does")?;
+    check(!key_msg(b.clone(), json!({ "type": "propose", "change": { "type": "remove", "key": hex_b } })).await?, "the last passkey can't be removed")?;
+    let keys: Value = near.view(id.as_str(), "m_keys").await?;
+    check(keys["keys"] == json!([hex_b]) && keys["first_removed"] == json!(true), "the wallet lists only the second passkey")?;
+    let exts: Value = near.view(id.as_str(), "w_extensions").await?;
+    check(exts.as_array().map(Vec::len) == Some(4), "extensions from both passkeys' requests are there")?;
+    let acc = near.rpc().view_account(&id.parse()?, near_kit::rpc::BlockReference::Finality(near_kit::rpc::Finality::Final)).await?;
+    check(acc.amount.is_zero(), "still no NEAR needed: v2's state fits the zero-balance limit")?;
+    println!("PASS: wallet {id} on {instance}: first passkey replaced by a second");
+    Ok(())
+}
+
 /// Deletes an account we no longer use (an abandoned extension), sending
 /// its balance back to the deployer. Never the current `extension`.
 /// Deletes an extension account's only key, so its code can never change
@@ -461,25 +926,31 @@ async fn demo(grant_to: Option<String>, approve: Option<u64>, upgrade: bool, can
     let deployer = Key::load("deployer")?;
     let ext = Key::load("extension")?;
     let near = deployer.near()?;
-    let hash: [u8; 32] = hex::decode(fs::read_to_string(keys_dir()?.join("wallet_code_hash.txt"))?.trim())?.try_into().unwrap();
     let path = keys_dir()?.join("demo-passkey.json");
     // The wallet's address comes from its first state, which names the
     // extension it was created with; later extensions are added by the
     // passkey (demo-upgrade), so that one is kept here.
-    let (seed, created_ext): ([u8; 32], String) = if path.exists() {
+    // The same for its wallet code: a demo wallet saved before the deployer
+    // instance existed is on the fixed code hash.
+    let (seed, created_ext, code): ([u8; 32], String, String) = if path.exists() {
         let v: Value = serde_json::from_slice(&fs::read(&path)?)?;
         let seed = hex::decode(v["seed_hex"].as_str().unwrap())?.try_into().map_err(|_| anyhow!("seed"))?;
-        (seed, v["created_with_extension"].as_str().unwrap_or(&ext.account_id).to_string())
+        let code = match v["created_with_code"].as_str() {
+            Some(c) => c.to_string(),
+            None => fs::read_to_string(keys_dir()?.join("wallet_code_hash.txt"))?.trim().to_string(),
+        };
+        (seed, v["created_with_extension"].as_str().unwrap_or(&ext.account_id).to_string(), code)
     } else {
         let s = rand_bytes::<32>();
-        fs::write(&path, json!({ "seed_hex": hex::encode(s), "created_with_extension": ext.account_id }).to_string())?;
-        (s, ext.account_id.clone())
+        let code = wallet_code()?;
+        fs::write(&path, json!({ "seed_hex": hex::encode(s), "created_with_extension": ext.account_id, "created_with_code": code }).to_string())?;
+        (s, ext.account_id.clone(), code)
     };
     let passkey = P256Key::from_bytes(&seed.into())?;
     let passkey_sec1 = hex::encode(passkey.verifying_key().to_sec1_point(false).as_bytes());
     let wallet: Wallet<WalletWebauthn<P256, IgnoreUserVerification>> = WalletBuilder::new()
         .extension(created_ext.parse::<defuse_wallet::AccountId>()?)
-        .build(GlobalContractId::CodeHash(hash), MockWalletWebauthnSigner::new(passkey))
+        .build(code_id(&code)?, MockWalletWebauthnSigner::new(passkey))
         .with_chain_id(chain())
         .with_mpc_contract_id(signer().parse::<defuse_wallet::AccountId>()?)
         .with_client(near.clone())
@@ -606,10 +1077,9 @@ async fn demo(grant_to: Option<String>, approve: Option<u64>, upgrade: bool, can
         println!("  passkey approved: ok={} (NEAR tx {})", out["ok"], out["tx_hash"]);
     }
     if let Some(agent_pk) = grant_to {
-        // Aave V3 on Base Sepolia, from bgd-labs/aave-address-book
-        // (AaveV3BaseSepolia.sol), checked on-chain: the pool's
-        // getReservesList() includes this USDC.
-        let pool = "0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27";
+        // Aave V3's test USDC on Base Sepolia (bgd-labs/aave-address-book,
+        // AaveV3BaseSepolia.sol): what the agent may send back to the
+        // owner's listed addresses. EVM venues are the smart account's.
         let usdc = "0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f";
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
         // MARVII_GRANT_KEY_ID names the session (default aave-agent; the
@@ -701,53 +1171,17 @@ async fn demo(grant_to: Option<String>, approve: Option<u64>, upgrade: bool, can
                     { "receiver_id": "v2-nearx.staderlabs.testnet", "method": "unstake" },
                     { "receiver_id": "v2-nearx.staderlabs.testnet", "method": "withdraw_all" }
                 ],
-                // Aave V3: supply 0x617ba037, withdraw 0x69328dec, repay
-                // 0x573ade81. Uniswap V3 SwapRouter02 on Base Sepolia
-                // (factory() and WETH9() checked on-chain):
-                // exactInputSingle 0x04e45aaf. Selectors: keccak256 of the
-                // signatures.
-                "evm_venues": [
-                    { "chain_id": CHAIN_ID, "to": pool, "selector": "0x617ba037" },
-                    { "chain_id": CHAIN_ID, "to": pool, "selector": "0x69328dec" },
-                    { "chain_id": CHAIN_ID, "to": pool, "selector": "0x573ade81" },
-                    // Aave V3 borrow(address,uint256,uint256,uint16,address): 0xa415bcad (viem toFunctionSelector).
-                    { "chain_id": CHAIN_ID, "to": pool, "selector": "0xa415bcad" },
-                    { "chain_id": CHAIN_ID, "to": "0x94cc0aac535ccdb3c01d6787d6413c739ae12bc4", "selector": "0x04e45aaf" },
-                    // Polymarket's CTF exchange on Polygon (getCollateral() is
-                    // USDC.e): its own orders, and cancelOrder(Order) 0xa6dfcf86.
-                    { "chain_id": 137, "to": "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e", "selector": "0xa6dfcf86" },
-                    // Lido on Hoodi (docs.lido.fi/deployed-contracts/hoodi;
-                    // the Locator's lido() and withdrawalQueue() checked
-                    // on-chain): stETH submit, wstETH wrap and unwrap, the
-                    // queue's requestWithdrawals(, WstETH) and claimWithdrawal.
-                    { "chain_id": HOODI, "to": LIDO_STETH, "selector": "0xa1903eab" },
-                    { "chain_id": HOODI, "to": LIDO_WSTETH, "selector": "0xea598cb0" },
-                    { "chain_id": HOODI, "to": LIDO_WSTETH, "selector": "0xde0e9a3e" },
-                    { "chain_id": HOODI, "to": LIDO_QUEUE, "selector": "0xd6681042" },
-                    { "chain_id": HOODI, "to": LIDO_QUEUE, "selector": "0x19aa6257" },
-                    { "chain_id": HOODI, "to": LIDO_QUEUE, "selector": "0xf8444436" },
-                    // Seaport 1.6 on Base Sepolia (information() says "1.6"):
-                    // fulfillBasicOrder, its _efficient_6GL6yc twin, cancel;
-                    // and the test collection's setApprovalForAll.
-                    { "chain_id": CHAIN_ID, "to": SEAPORT, "selector": "0xfb0f3ee1" },
-                    { "chain_id": CHAIN_ID, "to": SEAPORT, "selector": "0x00000000" },
-                    { "chain_id": CHAIN_ID, "to": SEAPORT, "selector": "0xfd9f1e10" },
-                    { "chain_id": CHAIN_ID, "to": TEST_NFT, "selector": "0xa22cb465" }
-                ],
+                // EVM venues are the smart account's (contracts/); the
+                // extension lists none.
+                "evm_venues": [],
                 "evm_self": evm_self,
-                // Seaport listings: at least 0.002 ETH to the account.
-                "evm_nft_floor": "2000000000000000",
                 "near_recipients": [],
                 "evm_recipients": [],
                 // Hyperliquid testnet: ETH perps (asset 4, from the testnet
                 // `meta`), at most 5x, up to 100 USD of orders a day.
                 "caps": [{ "asset": format!("evm:{CHAIN_ID}:{usdc}"), "daily": "50000000" },
-                    // Hoodi ETH staked and stETH approved (0.5 a day); Base
-                    // Sepolia ETH paid for NFTs; two NFT listings a day.
-                    { "asset": format!("evm:{HOODI}"), "daily": "500000000000000000" },
-                    { "asset": format!("evm:{HOODI}:{LIDO_STETH}"), "daily": "1000000000000000000" },
+                    // Base Sepolia ETH sent to listed recipients.
                     { "asset": format!("evm:{CHAIN_ID}"), "daily": "10000000000000000" },
-                    { "asset": format!("nft:evm:{CHAIN_ID}"), "daily": "2" },
                     // NEAR attached to calls (staking, wrapping, storage) and
                     // wNEAR swapped: 3 a day each.
                     { "asset": "near", "daily": "3000000000000000000000000" },
@@ -758,7 +1192,7 @@ async fn demo(grant_to: Option<String>, approve: Option<u64>, upgrade: bool, can
                     // wNEAR, the one testnet asset Rhea can price (a default price;
                     // its Pyth feeds there are empty): 0.1 a day.
                     { "asset": "borrow:near:wrap.testnet", "daily": "100000000000000000000000" },
-                    { "asset": "nep141:usdc.fakes.testnet", "daily": "1000000" }, { "asset": "hyperliquid:usd", "daily": "100000000" }, { "asset": "utxo:bitcoin", "daily": "100000" }, { "asset": "utxo:zcash", "daily": "2000000" }, { "asset": "utxo:dogecoin", "daily": "50000000000" }, { "asset": format!("borrow:evm:{CHAIN_ID}:{usdc}"), "daily": "2000000" }],
+                    { "asset": "nep141:usdc.fakes.testnet", "daily": "1000000" }, { "asset": "hyperliquid:usd", "daily": "100000000" }, { "asset": "utxo:bitcoin", "daily": "100000" }, { "asset": "utxo:zcash", "daily": "2000000" }, { "asset": "utxo:dogecoin", "daily": "50000000000" }],
                 "queue_new_targets": true,
                 "hl_markets": [{ "asset": 4, "max_leverage": 5 }],
                 "utxo": utxo
@@ -832,7 +1266,7 @@ async fn e2e() -> Result<()> {
     let deployer = Key::load("deployer")?;
     let ext = Key::load("extension")?;
     let near = deployer.near()?;
-    let hash: [u8; 32] = hex::decode(fs::read_to_string(keys_dir()?.join("wallet_code_hash.txt"))?.trim())?.try_into().unwrap();
+    let code = wallet_code()?;
 
     // 1. A passkey wallet with our extension enabled from the start. The
     //    passkey here is a software P-256 key producing real WebAuthn
@@ -840,7 +1274,7 @@ async fn e2e() -> Result<()> {
     let passkey = P256Key::from_bytes(&rand_bytes::<32>().into())?;
     let wallet: Wallet<WalletWebauthn<P256, IgnoreUserVerification>> = WalletBuilder::new()
         .extension(ext.account_id.parse::<defuse_wallet::AccountId>()?)
-        .build(GlobalContractId::CodeHash(hash), MockWalletWebauthnSigner::new(passkey))
+        .build(code_id(&code)?, MockWalletWebauthnSigner::new(passkey))
         .with_chain_id(chain())
         .with_mpc_contract_id(signer().parse::<defuse_wallet::AccountId>()?)
         .with_client(near.clone())
@@ -855,11 +1289,11 @@ async fn e2e() -> Result<()> {
         bail!("funding wallet failed");
     }
 
-    // 2. The passkey grants an agent session: approve USDC to the pool only,
-    //    up to 50 USDC a day, for 7 days. Addresses are placeholders: this
-    //    run only signs, it doesn't broadcast to Base Sepolia.
+    // 2. The passkey grants an agent session: send USDC to one listed
+    //    address only, up to 50 USDC a day, for 7 days. Addresses are
+    //    placeholders: this run only signs, it doesn't broadcast to Base Sepolia.
     let agent = SigningKey::from_bytes(&rand_bytes());
-    let pool = "0x2222222222222222222222222222222222222222";
+    let friend = "0x2222222222222222222222222222222222222222";
     let usdc = "0x4444444444444444444444444444444444444444";
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
     let grant = json!({
@@ -870,9 +1304,9 @@ async fn e2e() -> Result<()> {
             "expires_at_ms": now_ms + 7 * 86_400_000,
             "inactivity_ms": 3 * 86_400_000u64,
             "near_venues": [],
-            "evm_venues": [{ "chain_id": CHAIN_ID, "to": pool, "selector": "0x617ba037" }],
+            "evm_venues": [],
             "near_recipients": [],
-            "evm_recipients": [],
+            "evm_recipients": [format!("{CHAIN_ID}:{friend}")],
             "caps": [{ "asset": format!("evm:{CHAIN_ID}:{usdc}"), "daily": "50000000" }]
         }
     });
@@ -889,10 +1323,10 @@ async fn e2e() -> Result<()> {
         bail!("grant failed: {:?}", out.failure_message());
     }
 
-    // 3. The agent asks for approve(pool, 20 USDC) on Base Sepolia.
-    let mut data = vec![0x09, 0x5e, 0xa7, 0xb3];
+    // 3. The agent asks for transfer(friend, 20 USDC) on Base Sepolia.
+    let mut data = vec![0xa9, 0x05, 0x9c, 0xbb];
     data.extend([0u8; 12]);
-    data.extend(hex::decode(&pool[2..])?);
+    data.extend(hex::decode(&friend[2..])?);
     data.extend([0u8; 16]);
     data.extend(20_000_000u128.to_be_bytes());
     let tx = json!({

@@ -155,6 +155,12 @@ export function evm_signed_tx(tx_json: string, mpc_signature_json: string): stri
 export function extension_move_message(chain_id: string, wallet: string, nonce: number, created_at_secs: bigint, add: string, remove_json: string): string;
 
 /**
+ * A wallet's first passkey from its `w_public_key` view (`p256:<base58>`),
+ * as compressed hex.
+ */
+export function first_key_hex(display: string): string;
+
+/**
  * The exact `spotSend` action Hyperliquid receives (its nonce must equal `time`).
  */
 export function hl_hype_to_evm_action(amount: string, time: bigint): string;
@@ -173,6 +179,16 @@ export function hl_transfer_action(amount: string, to_perp: boolean, nonce: bigi
  * The EIP-712 digest of a spot↔perps USDC transfer on Hyperliquid testnet.
  */
 export function hl_transfer_hash(amount: string, to_perp: boolean, nonce: bigint): string;
+
+/**
+ * A wallet v2 key message (`near/wallet`, `KeyMessage`), as JSON:
+ * `{chain_id, signer_id, nonce, expires_at_ms, action}` where `action` is
+ * `{type: "propose", change: {type: "add" | "remove", key}}` or
+ * `{type: "cancel", id}`. Returns the 32 bytes the passkey signs:
+ * `SHA-256("MARVII_WALLET_KEYS/V1" || borsh(msg))`. The borsh bytes are
+ * written out here by hand; a shared vector checks them against the wallet.
+ */
+export function key_message_hash(msg_json: string): string;
 
 /**
  * Plans a send on Dogecoin, Bitcoin Cash or Zcash: coins largest first
@@ -238,6 +254,12 @@ export function owner_hl_hype_to_evm_message(chain_id: string, wallet: string, n
  * digest with its EVM key (path `evm`).
  */
 export function owner_hl_transfer_message(chain_id: string, wallet: string, nonce: number, created_at_secs: bigint, signer: string, amount: string, to_perp: boolean, hl_nonce: bigint): string;
+
+/**
+ * The passkey a proof names (wallet v2: `"key"`, compressed hex), if any.
+ * A proof that names none was made by the wallet's first passkey.
+ */
+export function proof_key(proof: string): string | undefined;
 
 /**
  * The 32 bytes the passkey signs as its WebAuthn challenge:
@@ -326,8 +348,9 @@ export function verify_proof(public_key_hex: string, msg_json: string, proof: st
 
 /**
  * The wallet's account ID (`0s…`), known before it exists on-chain.
+ * `code` is a code hash (hex) or our deployer instance's account (`code_id`).
  */
-export function wallet_account_id(code_hash_hex: string, public_key_hex: string, extension: string): string;
+export function wallet_account_id(code: string, public_key_hex: string, extension: string): string;
 
 /**
  * An XRP Payment built here: `{ tx_hex, signing_hash }`. The signing key
@@ -371,10 +394,12 @@ export interface InitOutput {
     readonly evm_send_tx: (a: bigint, b: bigint, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number, number];
     readonly evm_signed_tx: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly extension_move_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number) => [number, number, number, number];
+    readonly first_key_hex: (a: number, b: number) => [number, number, number, number];
     readonly hl_hype_to_evm_action: (a: number, b: number, c: bigint) => [number, number, number, number];
     readonly hl_hype_to_evm_hash: (a: number, b: number, c: bigint) => [number, number, number, number];
     readonly hl_transfer_action: (a: number, b: number, c: number, d: bigint) => [number, number, number, number];
     readonly hl_transfer_hash: (a: number, b: number, c: number, d: bigint) => [number, number, number, number];
+    readonly key_message_hash: (a: number, b: number) => [number, number, number, number];
     readonly legacy_plan: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number, number];
     readonly legacy_script_pubkey: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly legacy_signed_tx: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -385,6 +410,7 @@ export interface InitOutput {
     readonly owner_evm_sign_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number) => [number, number, number, number];
     readonly owner_hl_hype_to_evm_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: bigint) => [number, number, number, number];
     readonly owner_hl_transfer_message: (a: number, b: number, c: number, d: number, e: number, f: bigint, g: number, h: number, i: number, j: number, k: number, l: bigint) => [number, number, number, number];
+    readonly proof_key: (a: number, b: number) => [number, number];
     readonly request_hash: (a: number, b: number) => [number, number, number, number];
     readonly solana_signed_tx: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly solana_transfer_message: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];

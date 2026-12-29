@@ -1,0 +1,45 @@
+[package]
+name = "marvii-near-wallet"
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+repository = "https://github.com/replico-labs/marvii-near"
+description = "Marvii wallet code v2: near/intents' passkey wallet, unchanged, plus more passkeys and delayed key changes. Ships to every wallet on our Global Deployer instance as an upgrade."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = "5.30.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+
+# Pinned to the near/intents commit we built and read (32cd1f9, 4 November 2026).
+defuse-wallet = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["near-contract"] }
+defuse-wallet-webauthn = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["borsh", "p256"] }
+defuse-webauthn = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["p256"] }
+defuse-crypto = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["p256", "serde", "borsh"] }
+
+[dev-dependencies]
+near-sdk = { version = "5.30.0", features = ["unit-testing"] }
+defuse-wallet-webauthn = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["borsh", "p256", "mock"] }
+defuse-crypto = { git = "https://github.com/near/intents", rev = "32cd1f9788a347908164fbcc56525dc6542f158f", features = ["p256", "serde", "borsh", "signing"] }
+sha2 = "0.10"
+base64 = "0.22"
+bs58 = "0.5"
+
+[profile.release]
+codegen-units = 1
+opt-level = "z"
+lto = true
+debug = false
+panic = "abort"
+overflow-checks = true
+
+[package.metadata.near.reproducible_build]
+image = "sourcescan/cargo-near:0.22.0-rust-1.97.1"
+image_digest = "sha256:7467038bdddc86484b73b416eeadce926ff59013e128e53dec5a19e1cb4b2234"
+passed_env = ["MARVII_KEY_DELAY_MS"]
+container_build_command = ["cargo", "near", "build", "non-reproducible-wasm", "--locked", "--no-abi"]

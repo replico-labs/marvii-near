@@ -1,0 +1,42 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["lib"]
+# Pinned: a policy is deployed by CREATE2 at one address on every chain, and the
+# address depends on the exact bytecode (CLAUDE.md Section 9).
+solc = "0.8.28"
+# Cancun: the deployed Kernel v3.3 already needs Cancun opcodes, so every chain
+# Marvii runs on has them. Changing this changes the bytecode, so it only
+# happens with a new policy version.
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+bytecode_hash = "none"
+cbor_metadata = false
+remappings = [
+    "kernel/=lib/kernel/src/",
+    "solady/=lib/solady/src/",
+    "forge-std/=lib/forge-std/src/",
+]
+# The venue checkers decode deep ABI structs, which needs the IR pipeline
+# (stack depth). Only they use it; the policy's bytecode is unchanged.
+# VenuePolicy is optimised for size (50 runs): with the pause check it would
+# be over EIP-170's 24,576 bytes at 200 runs (28 December 2026).
+additional_compiler_profiles = [
+    { name = "checkers", via_ir = true },
+    { name = "policy", via_ir = true, optimizer_runs = 50 },
+]
+compilation_restrictions = [
+    { paths = "src/checkers/*.sol", via_ir = true },
+    { paths = "src/VenuePolicy.sol", via_ir = true, max_optimizer_runs = 50 },
+]
+fs_permissions = [
+    { access = "read", path = "./vendor-addresses.json" },
+]
+
+[fuzz]
+runs = 256
+
+[lint]
+exclude_lints = ["asm-keccak256"]

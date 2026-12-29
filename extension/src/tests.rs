@@ -2,25 +2,30 @@
 //! expects it to fail.
 
 use super::*;
-use crate::rules::{Cap, EvmVenue, NearVenue, UtxoGrant};
+use crate::rules::{Cap, EvmVenue, NearVenue, OpinionGrant, UtxoGrant};
 use ed25519_dalek::{Signer, SigningKey};
 use near_sdk::{test_utils::VMContextBuilder, testing_env};
 use sha2::{Digest, Sha256};
 
 const NOW: u64 = 1_800_000_000_000;
 const DAY: u64 = 24 * 60 * 60 * 1000;
-const BASE_SEPOLIA: u64 = 84532;
-const POOL: &str = "0x2222222222222222222222222222222222222222";
+/// The extension lists no EVM venues; its EVM actions are payments to listed
+/// recipients and its own sections (Opinion, Aster, Synthetix).
+const BNB: u64 = 56;
+/// Opinion's exchange, which the account's own key never calls or approves.
+const POOL: &str = "0x5f45344126d6488025b0b84a3a8189f2487a7246";
+/// Opinion's conditional tokens.
+const CTF: &str = "0xad1a38cec043e70e83a3ec30443db285ed10d774";
+/// The account's Opinion Safe, as the grant names it.
+const SAFE: &str = "0x8888888888888888888888888888888888888888";
 const USDC: &str = "0x4444444444444444444444444444444444444444";
 const FRIEND: &str = "0x5555555555555555555555555555555555555555";
 const STRANGER: &str = "0x6666666666666666666666666666666666666666";
 /// The account's own EVM address, as the grant names it.
 const SELF: &str = "0x7777777777777777777777777777777777777777";
-const ROUTER: &str = "0x8888888888888888888888888888888888888888";
-const WETH: &str = "0x4200000000000000000000000000000000000006";
-/// Aave `supply(address,uint256,address,uint16)`, computed with `cast sig`.
 const DELAY: u64 = 60 * 60 * 1000;
-const SUPPLY: &str = "0x617ba037";
+/// `setApprovalForAll(address,bool)`, computed with `cast sig`.
+const SET_APPROVAL: &str = "0xa22cb465";
 
 fn ext() -> AccountId { "ext.testnet".parse().unwrap() }
 fn wallet() -> AccountId { "wallet.testnet".parse().unwrap() }
@@ -46,11 +51,11 @@ fn grant() -> Grant {
         expires_at_ms: NOW + 7 * DAY,
         inactivity_ms: 3 * DAY,
         near_venues: vec![NearVenue { receiver_id: dex(), method: "swap".into() }],
-        evm_venues: vec![EvmVenue { chain_id: BASE_SEPOLIA, to: POOL.into(), selector: SUPPLY.into() }],
+        evm_venues: vec![],
         near_recipients: vec![],
-        evm_recipients: vec![format!("{BASE_SEPOLIA}:{FRIEND}")],
+        evm_recipients: vec![format!("{BNB}:{FRIEND}")],
         caps: vec![
-            Cap { asset: format!("evm:{BASE_SEPOLIA}:{USDC}"), daily: U128(50_000_000) },
+            Cap { asset: format!("evm:{BNB}:{USDC}"), daily: U128(50_000_000) },
             Cap { asset: "near".into(), daily: U128(NearToken::from_near(1).as_yoctonear()) },
             Cap { asset: format!("nep141:{}", token()), daily: U128(100) },
             // 100 USD of Hyperliquid orders a day.
@@ -66,6 +71,9 @@ fn grant() -> Grant {
         stellar: None,
         tron: None,
         ton: None,
+        aster: None,
+        synthetix: None,
+        opinion: Some(OpinionGrant { safe: SAFE.into() }),
     }
 }
 
@@ -92,7 +100,7 @@ fn word_u(v: u128) -> String { format!("{v:064x}") }
 
 fn evm(to: &str, value: u128, data: String) -> serde_json::Value {
     serde_json::json!({ "type": "evm_tx", "tx": {
-        "chain_id": BASE_SEPOLIA, "nonce": 0, "max_priority_fee_per_gas": "1000000",
+        "chain_id": BNB, "nonce": 0, "max_priority_fee_per_gas": "1000000",
         "max_fee_per_gas": "2000000000", "gas_limit": 300000, "to": to,
         "value": value.to_string(), "data": data
     }})
@@ -100,8 +108,9 @@ fn evm(to: &str, value: u128, data: String) -> serde_json::Value {
 fn approve(spender: &str, amount: u128) -> serde_json::Value {
     evm(USDC, 0, format!("0x095ea7b3{}{}", word_addr(spender), word_u(amount)))
 }
-fn supply(amount: u128) -> serde_json::Value {
-    evm(POOL, 0, format!("{SUPPLY}{}{}{}{}", word_addr(USDC), word_u(amount), word_addr(SELF), word_u(0)))
+/// USDC paid to the listed friend.
+fn pay_usdc(amount: u128) -> serde_json::Value {
+    evm(USDC, 0, format!("0xa9059cbb{}{}", word_addr(FRIEND), word_u(amount)))
 }
 
 fn exec(c: &mut Extension, nonce: u64, action: serde_json::Value) {
@@ -142,8 +151,6 @@ fn evm_signing_hash_matches_cast() {
 #[test]
 fn allowed_actions_pass() {
     let c = setup();
-    assert_eq!(try_action(&c, approve(POOL, 20_000_000), NOW), Ok(()));
-    assert_eq!(try_action(&c, supply(20_000_000), NOW), Ok(()));
     assert_eq!(try_action(&c, evm(USDC, 0, format!("0xa9059cbb{}{}", word_addr(FRIEND), word_u(5))), NOW), Ok(()));
     let swap = serde_json::json!({ "type": "near_call", "receiver_id": dex(), "method": "swap", "args": "{}", "deposit": "0" });
     assert_eq!(try_action(&c, swap, NOW), Ok(()));
@@ -152,11 +159,11 @@ fn allowed_actions_pass() {
 #[test]
 fn execute_advances_nonce_and_counts_spend() {
     let mut c = setup();
-    exec(&mut c, 1, approve(POOL, 20_000_000));
+    exec(&mut c, 1, pay_usdc(20_000_000));
     let s = c.get_session(wallet(), "agent-1".into()).unwrap();
     assert_eq!(s.nonce, 1);
-    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BASE_SEPOLIA}:{USDC}")).0, 20_000_000);
-    exec(&mut c, 2, approve(POOL, 30_000_000)); // exactly the 50 USDC cap
+    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BNB}:{USDC}")).0, 20_000_000);
+    exec(&mut c, 2, pay_usdc(30_000_000)); // exactly the 50 USDC cap
 }
 
 // ---- Attacks: each must fail ----
@@ -164,30 +171,33 @@ fn execute_advances_nonce_and_counts_spend() {
 #[test]
 fn over_the_daily_cap() {
     let mut c = setup();
-    exec(&mut c, 1, approve(POOL, 40_000_000));
-    assert_eq!(try_action(&c, approve(POOL, 10_000_001), NOW + 1000), Err("over the daily cap"));
+    exec(&mut c, 1, pay_usdc(40_000_000));
+    assert_eq!(try_action(&c, pay_usdc(10_000_001), NOW + 1000), Err("over the daily cap"));
     // The next day the cap is fresh.
-    assert_eq!(try_action(&c, approve(POOL, 50_000_000), NOW + DAY), Ok(()));
+    assert_eq!(try_action(&c, pay_usdc(50_000_000), NOW + DAY), Ok(()));
 }
 
 #[test]
 fn asset_without_a_cap_cant_move() {
     let c = setup();
     let other = "0x7777777777777777777777777777777777777777";
-    assert_eq!(try_action(&c, evm(other, 0, format!("0x095ea7b3{}{}", word_addr(POOL), word_u(1))), NOW), Err("no cap for this asset"));
+    assert_eq!(try_action(&c, evm(other, 0, format!("0xa9059cbb{}{}", word_addr(FRIEND), word_u(1))), NOW), Err("no cap for this asset"));
     assert_eq!(try_action(&c, evm(FRIEND, 1, "0x".into()), NOW), Err("no cap for this asset"));
 }
 
 #[test]
 fn not_a_venue() {
     let c = setup();
-    assert_eq!(try_action(&c, evm(STRANGER, 0, format!("{SUPPLY}{}", word_u(1))), NOW), Err("not an allowed venue"));
-    // The right contract with another function.
+    // The account's own key approves and calls nothing on EVM: Opinion's
+    // approvals are its Safe's (opinion_safe below).
+    assert_eq!(try_action(&c, approve(POOL, 1), NOW), Err("spender is not a venue"));
+    assert_eq!(try_action(&c, evm(CTF, 0, format!("{SET_APPROVAL}{}{}", word_addr(POOL), word_u(1))), NOW), Err("not an allowed venue"));
     assert_eq!(try_action(&c, evm(POOL, 0, "0x69328dec".into()), NOW), Err("not an allowed venue"));
-    // Same contract on another chain.
-    let mut a = supply(1);
+    assert_eq!(try_action(&c, evm(STRANGER, 0, format!("{SET_APPROVAL}{}{}", word_addr(POOL), word_u(1))), NOW), Err("not an allowed venue"));
+    // A listed recipient on another chain.
+    let mut a = pay_usdc(1);
     a["tx"]["chain_id"] = 1.into();
-    assert_eq!(try_action(&c, a, NOW), Err("not an allowed venue"));
+    assert!(try_action(&c, a, NOW).is_err());
     let call = serde_json::json!({ "type": "near_call", "receiver_id": dex(), "method": "withdraw_all", "args": "{}", "deposit": "0" });
     assert_eq!(try_action(&c, call, NOW), Err("not an allowed venue"));
 }
@@ -222,8 +232,22 @@ fn grant_cant_list_the_wallet_extension_or_signer_or_token_moves() {
     g.near_venues.push(NearVenue { receiver_id: ext(), method: "grant_session".into() });
     assert!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()).is_err());
     let mut g = grant();
-    g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: USDC.into(), selector: "0x095ea7b3".into() });
+    g.evm_venues.push(EvmVenue { chain_id: BNB, to: USDC.into(), selector: "0x095ea7b3".into() });
     assert!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()).is_err());
+    // EVM venues are the smart account's: none can be listed, Opinion's
+    // contracts included.
+    for (chain, to, sel) in [(84532u64, "0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27", "0x617ba037"), (BNB, POOL, "0x00000000"), (BNB, CTF, SET_APPROVAL)] {
+        let mut g = grant();
+        g.evm_venues.push(EvmVenue { chain_id: chain, to: to.into(), selector: sel.into() });
+        assert_eq!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()), Err("EVM venues are the smart account's"));
+    }
+    // The Opinion Safe can't be the account itself.
+    let mut g = grant();
+    g.opinion = Some(OpinionGrant { safe: SELF.into() });
+    assert_eq!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()), Err("the Opinion Safe can't be the account itself"));
+    let mut g = grant();
+    g.evm_nft_floor = U128(1);
+    assert_eq!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()), Err("Seaport listings moved to the smart account"));
     let mut g = grant();
     g.expires_at_ms = NOW + 91 * DAY;
     assert!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()).is_err());
@@ -237,14 +261,14 @@ fn malformed_token_call_data() {
     assert!(try_action(&c, a, NOW).is_err());
     // A value sent along with an approve.
     let a = evm(USDC, 1, format!("0x095ea7b3{}{}", word_addr(POOL), word_u(1)));
-    assert_eq!(try_action(&c, a, NOW), Err("approve with value"));
+    assert!(try_action(&c, a, NOW).is_err());
 }
 
 #[test]
 fn expired_and_inactive_sessions() {
     let c = setup();
-    assert_eq!(try_action(&c, supply(1), NOW + 7 * DAY), Err("session expired"));
-    assert_eq!(try_action(&c, supply(1), NOW + 3 * DAY), Err("session expired from inactivity"));
+    assert_eq!(try_action(&c, pay_usdc(1), NOW + 7 * DAY), Err("session expired"));
+    assert_eq!(try_action(&c, pay_usdc(1), NOW + 3 * DAY), Err("session expired from inactivity"));
 }
 
 #[test]
@@ -252,32 +276,32 @@ fn revoked_session() {
     let mut c = setup();
     ctx(wallet(), NearToken::ZERO, NOW);
     c.revoke_session("agent-1".into());
-    assert_eq!(try_action(&c, supply(1), NOW), Err("session revoked"));
+    assert_eq!(try_action(&c, pay_usdc(1), NOW), Err("session revoked"));
 }
 
 #[test]
 #[should_panic(expected = "wrong nonce")]
 fn replayed_nonce() {
     let mut c = setup();
-    exec(&mut c, 1, supply(1));
-    exec(&mut c, 1, supply(1));
+    exec(&mut c, 1, pay_usdc(1));
+    exec(&mut c, 1, pay_usdc(1));
 }
 
 #[test]
 #[should_panic(expected = "wrong nonce")]
 fn regrant_keeps_the_nonce() {
     let mut c = setup();
-    exec(&mut c, 1, supply(1));
+    exec(&mut c, 1, pay_usdc(1));
     ctx(wallet(), GRANT_DEPOSIT, NOW);
     c.grant_session("agent-1".into(), grant());
-    exec(&mut c, 1, supply(1)); // the old message must not work again
+    exec(&mut c, 1, pay_usdc(1)); // the old message must not work again
 }
 
 #[test]
 #[should_panic(expected = "bad signature")]
 fn signature_from_another_key() {
     let mut c = setup();
-    let (m, _) = sign_msg(1, supply(1));
+    let (m, _) = sign_msg(1, pay_usdc(1));
     let other = SigningKey::from_bytes(&[9u8; 32]).sign(&Sha256::digest(m.as_bytes()));
     ctx("relayer.testnet".parse().unwrap(), NearToken::from_yoctonear(1), NOW + 1000);
     let _ = c.execute(m, hex::encode(other.to_bytes()));
@@ -287,7 +311,7 @@ fn signature_from_another_key() {
 #[should_panic(expected = "bad signature")]
 fn message_changed_after_signing() {
     let mut c = setup();
-    let (m, s) = sign_msg(1, supply(1));
+    let (m, s) = sign_msg(1, pay_usdc(1));
     let changed = m.replace("\"nonce\":1", "\"nonce\":1 ").replace(&word_u(1), &word_u(2));
     ctx("relayer.testnet".parse().unwrap(), NearToken::from_yoctonear(1), NOW + 1000);
     let _ = c.execute(changed, s);
@@ -299,7 +323,7 @@ fn message_for_another_extension() {
     let mut c = setup();
     let msg = serde_json::json!({
         "domain": DOMAIN, "extension": "other.testnet", "wallet": wallet(), "key_id": "agent-1",
-        "nonce": 1, "deadline_ms": NOW + 60_000, "action": supply(1)
+        "nonce": 1, "deadline_ms": NOW + 60_000, "action": pay_usdc(1)
     }).to_string();
     let sig = agent().sign(&Sha256::digest(msg.as_bytes()));
     ctx("relayer.testnet".parse().unwrap(), NearToken::from_yoctonear(1), NOW + 1000);
@@ -310,7 +334,7 @@ fn message_for_another_extension() {
 #[should_panic(expected = "deadline passed or too far ahead")]
 fn stale_message() {
     let mut c = setup();
-    let (m, s) = sign_msg(1, supply(1));
+    let (m, s) = sign_msg(1, pay_usdc(1));
     ctx("relayer.testnet".parse().unwrap(), NearToken::from_yoctonear(1), NOW + 120_000);
     let _ = c.execute(m, s);
 }
@@ -321,7 +345,7 @@ fn paused() {
     let mut c = setup();
     ctx(owner(), NearToken::ZERO, NOW);
     c.pause();
-    exec(&mut c, 1, supply(1));
+    exec(&mut c, 1, pay_usdc(1));
 }
 
 #[test]
@@ -338,11 +362,12 @@ fn only_owner_pauses() {
 fn same_evm_path_on_every_chain() {
     let c = setup();
     let s = c.get_session(wallet(), "agent-1".into()).unwrap();
-    for chain in [BASE_SEPOLIA, 11155111u64, 1] {
-        let mut a = supply(1);
+    for chain in [BNB, 11155111u64, 1] {
+        let mut a = evm(FRIEND, 1, "0x".into());
         a["tx"]["chain_id"] = chain.into();
         let mut g = s.clone();
-        g.grant.evm_venues.push(EvmVenue { chain_id: chain, to: POOL.into(), selector: SUPPLY.into() });
+        g.grant.evm_recipients.push(format!("{chain}:{FRIEND}"));
+        g.grant.caps.push(Cap { asset: format!("evm:{chain}"), daily: U128(1) });
         let a: Action = serde_json::from_value(a).unwrap();
         match rules::check(&g, &a, Mode::Direct, NOW, &wallet(), &ext(), &signer()).unwrap().kind {
             rules::Kind::Evm { path, .. } => assert_eq!(path, "evm"),
@@ -377,7 +402,7 @@ fn session_keys_per_wallet_are_capped() {
     }
 }
 
-// ---- The delay queue for new recipients and venues ----
+// ---- The delay queue for new recipients ----
 
 fn queue_setup() -> Extension {
     let mut c = setup();
@@ -412,11 +437,11 @@ fn new_recipient_waits_then_runs() {
     assert_eq!(q[0].1.ready_at_ms, NOW + 1000 + DELAY);
     // Nothing spent yet.
     ctx(owner(), NearToken::ZERO, NOW + 2000);
-    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BASE_SEPOLIA}:{USDC}")).0, 0);
+    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BNB}:{USDC}")).0, 0);
     run_queued(&mut c, id, NOW + 1000 + DELAY);
     assert!(c.list_queued(wallet()).is_empty());
     ctx(owner(), NearToken::ZERO, NOW + 1000 + DELAY);
-    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BASE_SEPOLIA}:{USDC}")).0, 10_000_000);
+    assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:{BNB}:{USDC}")).0, 10_000_000);
 }
 
 #[test]
@@ -484,7 +509,7 @@ fn cap_is_checked_again_at_execution() {
     let mut c = queue_setup();
     let id = propose(&mut c, 1, stranger_transfer(40_000_000));
     // Meanwhile the agent uses the cap directly.
-    exec(&mut c, 2, approve(POOL, 20_000_000));
+    exec(&mut c, 2, pay_usdc(20_000_000));
     run_queued(&mut c, id, NOW + 1000 + DELAY);
 }
 
@@ -614,78 +639,24 @@ fn hl_notional_rounds_up() {
     assert_eq!(hl::notional_micro_usd("75378", "0.00013").unwrap(), 9_799_140);
 }
 
-// ---- Venue arguments: results go only to the account ----
-
-fn venue_grant(c: &mut Extension) {
-    let mut g = grant();
-    g.evm_venues = vec![
-        EvmVenue { chain_id: BASE_SEPOLIA, to: POOL.into(), selector: SUPPLY.into() },
-        EvmVenue { chain_id: BASE_SEPOLIA, to: POOL.into(), selector: "0x69328dec".into() },
-        EvmVenue { chain_id: BASE_SEPOLIA, to: POOL.into(), selector: "0x573ade81".into() },
-        EvmVenue { chain_id: BASE_SEPOLIA, to: ROUTER.into(), selector: "0x04e45aaf".into() },
-    ];
-    ctx(wallet(), GRANT_DEPOSIT, NOW);
-    c.grant_session("agent-1".into(), g);
-}
-
-fn withdraw(to: &str) -> serde_json::Value {
-    evm(POOL, 0, format!("0x69328dec{}{}{}", word_addr(USDC), word_u(5), word_addr(to)))
-}
-fn repay(on_behalf: &str) -> serde_json::Value {
-    evm(POOL, 0, format!("0x573ade81{}{}{}{}", word_addr(USDC), word_u(5), word_u(2), word_addr(on_behalf)))
-}
-fn swap(recipient: &str) -> serde_json::Value {
-    evm(ROUTER, 0, format!("0x04e45aaf{}{}{}{}{}{}{}", word_addr(USDC), word_addr(WETH), word_u(3000), word_addr(recipient), word_u(5_000_000), word_u(1), word_u(0)))
-}
+// ---- Queued requests: only new recipients, never new contracts ----
 
 #[test]
-fn venue_results_go_to_the_account() {
-    let mut c = setup();
-    venue_grant(&mut c);
-    assert_eq!(try_action(&c, supply(1), NOW), Ok(()));
-    assert_eq!(try_action(&c, withdraw(SELF), NOW), Ok(()));
-    assert_eq!(try_action(&c, repay(SELF), NOW), Ok(()));
-    assert_eq!(try_action(&c, swap(SELF), NOW), Ok(()));
-}
-
-#[test]
-fn venue_results_to_someone_else_are_refused() {
-    let mut c = setup();
-    venue_grant(&mut c);
-    let other = evm(POOL, 0, format!("{SUPPLY}{}{}{}{}", word_addr(USDC), word_u(1), word_addr(STRANGER), word_u(0)));
-    for a in [other, withdraw(STRANGER), repay(STRANGER), swap(STRANGER)] {
-        assert_eq!(try_action(&c, a, NOW), Err("venue call sends the result to someone else"));
+fn queued_cant_reach_new_contracts() {
+    let s = queue_setup().get_session(wallet(), "agent-1".into()).unwrap();
+    for (a, e) in [
+        (approve(STRANGER, 1), "spender is not a venue"),
+        (approve(POOL, 1), "spender is not a venue"),
+        (evm(CTF, 0, format!("{SET_APPROVAL}{}{}", word_addr(POOL), word_u(1))), "not an allowed venue"),
+    ] {
+        let a: Action = serde_json::from_value(a).unwrap();
+        assert_eq!(rules::check(&s, &a, Mode::Queued, NOW, &wallet(), &ext(), &signer()).err(), Some(e));
     }
-    // Queued doesn't loosen it.
-    let s = c.get_session(wallet(), "agent-1".into()).unwrap();
-    let mut s2 = s.clone();
-    s2.grant.queue_new_targets = true;
-    let a: Action = serde_json::from_value(swap(STRANGER)).unwrap();
-    assert_eq!(rules::check(&s2, &a, Mode::Queued, NOW, &wallet(), &ext(), &signer()).err(), Some("venue call sends the result to someone else"));
 }
 
 #[test]
-fn venue_calls_with_extra_or_dirty_data_are_refused() {
-    let mut c = setup();
-    venue_grant(&mut c);
-    // A trailing word.
-    let long = evm(ROUTER, 0, format!("0x04e45aaf{}{}{}{}{}{}{}{}", word_addr(USDC), word_addr(WETH), word_u(3000), word_addr(SELF), word_u(5), word_u(1), word_u(0), word_u(9)));
-    assert_eq!(try_action(&c, long, NOW), Err("venue call data has the wrong length"));
-    // The recipient word with bits above the address (a token or router
-    // reading it differently from us).
-    let dirty = format!("0x04e45aaf{}{}{}{}{}{}{}", word_addr(USDC), word_addr(WETH), word_u(3000), format!("01{}", &word_addr(SELF)[2..]), word_u(5), word_u(1), word_u(0));
-    assert!(try_action(&c, evm(ROUTER, 0, dirty), NOW).is_err());
-}
-
-#[test]
-fn venue_calls_need_the_account_named() {
-    let mut c = setup();
-    let mut g = grant();
-    g.evm_self = None;
-    ctx(wallet(), GRANT_DEPOSIT, NOW);
-    c.grant_session("agent-1".into(), g);
-    assert_eq!(try_action(&c, supply(1), NOW), Err("this grant doesn't name the account's EVM address"));
-    // And a malformed one is refused at grant time.
+fn malformed_evm_self_is_refused() {
+    ctx(owner(), NearToken::ZERO, NOW);
     let mut g = grant();
     g.evm_self = Some("0x1234".into());
     assert!(rules::validate_grant(&g, "k", NOW, &wallet(), &ext(), &signer()).is_err());
@@ -1328,187 +1299,6 @@ mod stellar_ledger {
     }
 }
 
-mod aave_borrow {
-    use super::*;
-
-    fn borrow(asset: &str, amount: u128, mode: u128, on_behalf: &str) -> serde_json::Value {
-        evm(POOL, 0, format!("0xa415bcad{}{}{}{}{}", word_addr(asset), word_u(amount), word_u(mode), word_u(0), word_addr(on_behalf)))
-    }
-
-    fn with_borrow() -> Extension {
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: POOL.into(), selector: "0xa415bcad".into() });
-        g.caps.push(Cap { asset: format!("borrow:evm:{BASE_SEPOLIA}:{USDC}"), daily: U128(10_000_000) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-
-    #[test]
-    fn borrow_for_itself_within_cap() {
-        let c = with_borrow();
-        assert_eq!(try_action(&c, borrow(USDC, 5_000_000, 2, SELF), NOW + 1000), Ok(()));
-        assert_eq!(try_action(&c, borrow(USDC, 20_000_000, 2, SELF), NOW + 1000), Err("over the daily cap"));
-    }
-
-    #[test]
-    fn borrow_for_someone_else_refused() {
-        let c = with_borrow();
-        assert_eq!(try_action(&c, borrow(USDC, 1, 2, STRANGER), NOW + 1000), Err("venue call sends the result to someone else"));
-    }
-
-    #[test]
-    fn stable_rate_refused() {
-        let c = with_borrow();
-        assert_eq!(try_action(&c, borrow(USDC, 1, 1, SELF), NOW + 1000), Err("borrow at the variable rate only"));
-    }
-}
-
-
-mod lido {
-    use super::*;
-    // The addresses only need to be venues here; the real Hoodi ones are in the agent.
-    const WQ: &str = "0xfe56573178f1bcdf53f01a6e9977670dcbbd9186";
-    const STETH: &str = "0x3508a952176b3c15387c97be809eaffb1982176a";
-
-    fn setup() -> Extension {
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.queue_new_targets = false;
-        g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: STETH.into(), selector: "0xa1903eab".into() });
-        g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: WQ.into(), selector: "0xd6681042".into() });
-        g.caps.push(Cap { asset: format!("evm:{BASE_SEPOLIA}"), daily: U128(10u128.pow(17)) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    fn request(amounts: &[u128], owner: &str) -> serde_json::Value {
-        let mut d = format!("0xd6681042{}{}{}", word_u(0x40), word_addr(owner), word_u(amounts.len() as u128));
-        for a in amounts {
-            d += &word_u(*a);
-        }
-        evm(WQ, 0, d)
-    }
-
-    #[test]
-    fn stake_counts_the_eth() {
-        let c = setup();
-        let submit = |v: u128| evm(STETH, v, format!("0xa1903eab{}", word_addr(STRANGER)));
-        assert_eq!(try_action(&c, submit(5 * 10u128.pow(16)), NOW + 1000), Ok(()));
-        assert_eq!(try_action(&c, submit(2 * 10u128.pow(17)), NOW + 1000), Err("over the daily cap"));
-    }
-
-    #[test]
-    fn withdrawal_request_only_for_itself() {
-        let c = setup();
-        assert_eq!(try_action(&c, request(&[10u128.pow(16)], SELF), NOW + 1000), Ok(()));
-        assert_eq!(try_action(&c, request(&[10u128.pow(16)], STRANGER), NOW + 1000), Err("venue call sends the result to someone else"));
-    }
-
-    #[test]
-    fn withdrawal_request_strict_encoding() {
-        let c = setup();
-        // An offset pointing elsewhere could make the contract read another owner.
-        let bad = evm(WQ, 0, format!("0xd6681042{}{}{}{}{}", word_u(0x60), word_addr(SELF), word_u(0), word_u(1), word_u(1)));
-        assert_eq!(try_action(&c, bad, NOW + 1000), Err("venue call data has the wrong length"));
-    }
-}
-
-
-mod seaport_nft {
-    use super::*;
-    use crate::seaport;
-
-    const SEAPORT: &str = "0x0000000000000068f116a894984e2db1123eb395";
-    const ME: &str = "0x48f0deef2c7e15ea9b4398a6875b43b5ab6ea81e";
-    const NFT: &str = "0x1111111111111111111111111111111111111111";
-    const FEE: &str = "0x2222222222222222222222222222222222222222";
-    const Z: &str = "0x0000000000000000000000000000000000000000";
-    const Z32: &str = "0x0000000000000000000000000000000000000000000000000000000000000000";
-
-    fn order(price: u128, fee: u128) -> serde_json::Value {
-        serde_json::json!({
-            "chain_id": BASE_SEPOLIA, "seaport": SEAPORT, "offerer": ME, "zone": Z,
-            "offer": [{ "item_type": 2, "token": NFT, "identifier": "115792089237316195423570985008687907853269984665640564039457584007913129639935", "start_amount": "1", "end_amount": "1" }],
-            "consideration": [
-                { "item_type": 0, "token": Z, "identifier": "0", "start_amount": price.to_string(), "end_amount": price.to_string(), "recipient": ME },
-                { "item_type": 0, "token": Z, "identifier": "0", "start_amount": fee.to_string(), "end_amount": fee.to_string(), "recipient": FEE }
-            ],
-            "order_type": 0, "start_time": 1763000000u64, "end_time": 1765000000u64, "zone_hash": Z32,
-            "salt": "12345678901234567890123456789", "conduit_key": Z32, "counter": "0"
-        })
-    }
-    fn setup(floor: u128) -> Extension {
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.queue_new_targets = false;
-        g.evm_self = Some(ME.into());
-        g.evm_nft_floor = U128(floor);
-        g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: SEAPORT.into(), selector: "0xfb0f3ee1".into() });
-        g.evm_venues.push(EvmVenue { chain_id: BASE_SEPOLIA, to: NFT.into(), selector: "0xa22cb465".into() });
-        g.caps.push(Cap { asset: format!("nft:evm:{BASE_SEPOLIA}"), daily: U128(2) });
-        g.caps.push(Cap { asset: format!("evm:{BASE_SEPOLIA}"), daily: U128(10u128.pow(17)) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    fn list(c: &Extension, o: serde_json::Value) -> Result<(), &'static str> {
-        try_action(c, serde_json::json!({ "type": "seaport_order", "order": o }), NOW + 1000)
-    }
-
-    #[test]
-    fn hash_matches_viem_and_seaport() {
-        // The domain separator Seaport 1.6's information() returns on Base Sepolia.
-        assert_eq!(hex::encode(seaport::domain_separator(84532, &evm::parse_address(SEAPORT).unwrap())), "4778aa25cd18fc3b8e9d053bb369734ae2ce8511b24dd9b00010466bdb496b45");
-        // viem hashTypedData; Seaport's getOrderHash gave the struct hash inside it.
-        let o: seaport::SeaportOrder = serde_json::from_value(order(9_000_000_000_000_000, 900_000_000_000_000)).unwrap();
-        assert_eq!(hex::encode(seaport::order_hash(&o).unwrap()), "ba62f72a26235c28f0150b047268a12b7cf17e1f2ce045ac12ac394c1fc28de2");
-    }
-
-    #[test]
-    fn listing_rules() {
-        let c = setup(9_000_000_000_000_000);
-        list(&c, order(9_000_000_000_000_000, 900_000_000_000_000)).unwrap();
-        assert_eq!(list(&c, order(8_999_999_999_999_999, 0)), Err("listing price below the floor"));
-        assert_eq!(list(&c, order(9_000_000_000_000_000, 900_000_000_000_001)), Err("fees over a tenth of the price"));
-        let mut o = order(9_000_000_000_000_000, 0);
-        o["offerer"] = FEE.into();
-        assert_eq!(list(&c, o), Err("the account must be the offerer"));
-        let mut o = order(9_000_000_000_000_000, 0);
-        o["conduit_key"] = "0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000".into();
-        assert_eq!(list(&c, o), Err("no conduit: approve Seaport itself"));
-        assert_eq!(list(&setup(0), order(9_000_000_000_000_000, 0)), Err("listing price below the floor"));
-    }
-
-    #[test]
-    fn approval_only_to_a_venue() {
-        let c = setup(1);
-        let approve_all = |op: &str| evm(NFT, 0, format!("0xa22cb465{}{}", word_addr(op), word_u(1)));
-        assert_eq!(try_action(&c, approve_all(SEAPORT), NOW + 1000), Ok(()));
-        assert_eq!(try_action(&c, approve_all(STRANGER), NOW + 1000), Err("operator is not a venue"));
-    }
-
-    #[test]
-    fn basic_order_buys_only() {
-        let c = setup(1);
-        let basic = |order_type: u128| {
-            let mut d = format!("0xfb0f3ee1{}", word_u(0x20));
-            for w in 0..18 {
-                d += &word_u(if w == 8 { order_type } else { 0 });
-            }
-            evm(SEAPORT, 10u128.pow(16), d)
-        };
-        assert_eq!(try_action(&c, basic(0), NOW + 1000), Ok(()));
-        // ERC721_TO_ERC20 (16): accepting an offer gives the NFT away.
-        assert_eq!(try_action(&c, basic(16), NOW + 1000), Err("only buying an NFT through Seaport"));
-    }
-}
-
-
 mod ref_swap {
     use super::*;
 
@@ -2028,7 +1818,7 @@ mod intents_topup {
         let c = setup();
         // USDC on Base Sepolia to an allowed recipient: not the quoted asset.
         let mut t = usdc_transfer(FRIEND, 1_000);
-        t["tx"]["chain_id"] = serde_json::json!(BASE_SEPOLIA);
+        t["tx"]["chain_id"] = serde_json::json!(BNB);
         t["tx"]["to"] = serde_json::json!(USDC);
         assert_eq!(try_action(&c, topup("self", t), T), Err("the transfer doesn't move the quoted asset"));
     }
@@ -2210,69 +2000,320 @@ mod jupiter_swap {
     }
 }
 
-// ---- Polymarket (polymarket.rs) ----
-mod polymarket_order {
+// ---- Opinion (opinion.rs) ----
+mod opinion_order {
     use super::*;
-    use crate::polymarket;
+    use crate::opinion;
 
-    const CTF_EX: &str = "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e";
-    const NEG_EX: &str = "0xc5d563a36ae78145c45a50134d48a1215220f80a";
-    const TOKEN: &str = "71321045679252212594626385532706912750332728571942532289631379312455583992563";
+    const EX: &str = "0x5f45344126d6488025b0b84a3a8189f2487a7246";
     const Z: &str = "0x0000000000000000000000000000000000000000";
+    /// A real Opinion Safe on BNB Chain (one owner, threshold 1), whose
+    /// `getTransactionHash` gave the Safe-transaction vectors below.
+    const REAL_SAFE: &str = "0xbdf8e667a5eedc5067333d8b5abf449c752ad113";
+    // Anvil's first test account: its key is public, used only for vectors.
+    const ANVIL: &str = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 
-    fn order(ex: &str, side: u8) -> serde_json::Value {
-        serde_json::json!({ "exchange": ex, "salt": "12345", "maker": SELF, "signer": SELF, "taker": Z, "token_id": TOKEN,
-            "maker_amount": "5000000", "taker_amount": "10000000", "expiration": 1_800_086_400u64, "nonce": "0",
-            "fee_rate_bps": "0", "side": side, "signature_type": 0 })
+    fn order(side: u8) -> serde_json::Value {
+        serde_json::json!({ "exchange": EX, "salt": "12345", "maker": SAFE, "signer": SELF, "taker": Z, "token_id": "777",
+            "maker_amount": "5000000000000000000", "taker_amount": "10000000000000000000", "expiration": 1_800_086_400u64,
+            "nonce": "0", "fee_rate_bps": "0", "side": side, "signature_type": 2 })
     }
-    fn setup() -> Extension {
+    fn opinion_grant() -> Grant {
+        let mut g = grant();
+        g.caps.push(Cap { asset: format!("evm:56:{}", opinion::USDT), daily: U128(20 * 10u128.pow(18)) });
+        g.caps.push(Cap { asset: opinion::SELL_CAP.into(), daily: U128(10u128.pow(18)) });
+        g
+    }
+    fn setup_with(g: Grant) -> Extension {
         ctx(owner(), NearToken::ZERO, NOW);
         let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.evm_venues.push(EvmVenue { chain_id: 137, to: CTF_EX.into(), selector: "0x00000000".into() });
-        g.caps.push(Cap { asset: format!("evm:137:{}", polymarket::USDC_E), daily: U128(20_000_000) });
-        g.caps.push(Cap { asset: polymarket::SELL_CAP.into(), daily: U128(1_000_000) });
         ctx(wallet(), GRANT_DEPOSIT, NOW);
         c.grant_session("agent-1".into(), g);
         c
     }
+    fn setup() -> Extension {
+        setup_with(opinion_grant())
+    }
     fn act(o: serde_json::Value) -> serde_json::Value {
-        serde_json::json!({ "type": "polymarket_order", "order": o })
+        serde_json::json!({ "type": "opinion_order", "order": o })
+    }
+    fn safe_tx(call: serde_json::Value, nonce: u64) -> serde_json::Value {
+        serde_json::json!({ "type": "opinion_safe_tx", "call": call, "safe_tx_gas": 0, "nonce": nonce })
+    }
+    fn hash_of(c: &Extension, a: serde_json::Value, now: u64) -> Result<String, &'static str> {
+        let s = c.get_session(wallet(), "agent-1".into()).unwrap();
+        let a: Action = serde_json::from_value(a).unwrap();
+        match rules::check(&s, &a, Mode::Direct, now, &wallet(), &ext(), &signer())?.kind {
+            rules::Kind::Evm { path, hash } => {
+                assert_eq!(path, "evm");
+                Ok(hex::encode(hash))
+            }
+            _ => panic!("not an EVM signature"),
+        }
+    }
+    fn recover(hash: &str, sig_hex: &str) -> String {
+        use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
+        let hash = hex::decode(hash).unwrap();
+        let sig = hex::decode(sig_hex.trim_start_matches("0x")).unwrap();
+        let rid = RecoveryId::from_byte(sig[64] - 27).unwrap();
+        let key = VerifyingKey::recover_from_prehash(&hash, &Signature::from_slice(&sig[..64]).unwrap(), rid).unwrap();
+        let pt = key.to_encoded_point(false);
+        format!("0x{}", hex::encode(&near_sdk::env::keccak256_array(&pt.as_bytes()[1..])[12..]))
     }
 
     #[test]
     fn hash_matches_the_exchanges() {
-        // hashOrder() of both exchanges on a fork of Polygon (13 November 2026).
-        let o: polymarket::PmOrder = serde_json::from_value(order(CTF_EX, 0)).unwrap();
-        assert_eq!(hex::encode(polymarket::order_hash(&o).unwrap()), "046c5c72f9bae5b22ea710e6e2866e0c90b686d5e8b7d47e069bf45617806656");
-        let o: polymarket::PmOrder = serde_json::from_value(order(NEG_EX, 0)).unwrap();
-        assert_eq!(hex::encode(polymarket::order_hash(&o).unwrap()), "6dc74cae771fa68b35aa3baae7f3ff689efad5d9d88fb2fbdc1f2394063e29f7");
+        // hashOrder() of Opinion's exchange on BNB Chain (25 December 2026),
+        // whose domainSeparator() is the one domain_for() builds.
+        let o: crate::ctf_order::PmOrder = serde_json::from_value(serde_json::json!({
+            "exchange": EX, "salt": "12345", "maker": "0x1111111111111111111111111111111111111111",
+            "signer": "0x1111111111111111111111111111111111111111", "taker": Z, "token_id": "777",
+            "maker_amount": "1000000", "taker_amount": "2000000", "expiration": 1_900_000_000u64, "nonce": "0",
+            "fee_rate_bps": "0", "side": 0, "signature_type": 0 })).unwrap();
+        assert_eq!(hex::encode(opinion::order_hash(&o).unwrap()), "9caf97d51b770132c091841a1182aaf363a3c84c1a2de3502301bdbf04222c0b");
+        let ex = crate::evm::parse_address(EX).unwrap();
+        assert_eq!(hex::encode(crate::ctf_order::domain_for(opinion::NAME, 56, &ex)), "671d5a45daec781f2bc7ccfc8a41fd4cf33a5170e6fb6beba417c094f79c6f1c");
     }
 
     #[test]
     fn rules() {
         let c = setup();
         let at = NOW + 1000;
-        assert_eq!(try_action(&c, act(order(CTF_EX, 0)), at), Ok(()));
-        // Not a venue on this grant.
-        assert_eq!(try_action(&c, act(order(NEG_EX, 0)), at), Err("not an allowed venue"));
+        assert_eq!(try_action(&c, act(order(0)), at), Ok(()));
         // Selling 5 shares: over the 1-share sell limit.
-        assert_eq!(try_action(&c, act(order(CTF_EX, 1)), at), Err("over the daily cap"));
-        let mut o = order(CTF_EX, 0);
-        o["maker"] = serde_json::json!(FRIEND);
-        assert_eq!(try_action(&c, act(o), at), Err("the account must be maker and signer"));
-        let mut o = order(CTF_EX, 0);
+        assert_eq!(try_action(&c, act(order(1)), at), Err("over the daily cap"));
+        let mut o = order(0);
+        o["exchange"] = serde_json::json!("0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e");
+        assert_eq!(try_action(&c, act(o), at), Err("not an Opinion exchange"));
+        // Someone else's Safe as maker, or another signer for ours.
+        for (field, who) in [("maker", FRIEND), ("maker", SELF), ("signer", FRIEND), ("signer", SAFE)] {
+            let mut o = order(0);
+            o[field] = serde_json::json!(who);
+            assert_eq!(try_action(&c, act(o), at), Err("the maker must be the account's Opinion Safe and the signer the account"));
+        }
+        // Plain-key (0) and proxy-wallet (1) orders are refused.
+        for ty in [0, 1] {
+            let mut o = order(0);
+            o["signature_type"] = serde_json::json!(ty);
+            assert_eq!(try_action(&c, act(o), at), Err("Safe orders only (signature type 2)"));
+        }
+        let mut o = order(0);
         o["taker"] = serde_json::json!(FRIEND);
         assert_eq!(try_action(&c, act(o), at), Err("only public orders"));
-        let mut o = order(CTF_EX, 0);
-        o["signature_type"] = serde_json::json!(1);
-        assert_eq!(try_action(&c, act(o), at), Err("only the account's own signature (EOA)"));
-        let mut o = order(CTF_EX, 0);
-        o["expiration"] = serde_json::json!(1_900_000_000u64);
-        assert_eq!(try_action(&c, act(o), at), Err("an order expires within 30 days"));
-        let mut o = order(CTF_EX, 0);
-        o["maker_amount"] = serde_json::json!("30000000");
+        let mut o = order(0);
+        o["fee_rate_bps"] = serde_json::json!("201");
+        assert_eq!(try_action(&c, act(o), at), Err("fee over 2%"));
+        // No on-chain cancel, so at most 7 days.
+        let mut o = order(0);
+        o["expiration"] = serde_json::json!(1_800_000_000u64 + 8 * 86_400);
+        assert_eq!(try_action(&c, act(o), at), Err("an order expires within 7 days"));
+        let mut o = order(0);
+        o["maker_amount"] = serde_json::json!("30000000000000000000");
         assert_eq!(try_action(&c, act(o), at), Err("over the daily cap"));
+    }
+
+    #[test]
+    fn needs_opinion_on_the_grant() {
+        let mut g = opinion_grant();
+        g.opinion = None;
+        let c = setup_with(g);
+        assert_eq!(try_action(&c, act(order(0)), NOW + 1000), Err("Opinion not allowed"));
+        assert_eq!(try_action(&c, safe_tx(serde_json::json!({ "kind": "approve_shares", "approved": true }), 0), NOW), Err("Opinion not allowed"));
+        let k = serde_json::json!({ "type": "opinion_api_key", "action": "create", "timestamp": "1800000000" });
+        assert_eq!(try_action(&c, k, NOW), Err("Opinion not allowed"));
+    }
+
+    #[test]
+    fn safe_tx_hashes_match_a_real_safe() {
+        // From getTransactionHash on REAL_SAFE (Safe 1.3.0, BNB Chain, 28
+        // December 2026): plain calls, no value, no refund.
+        let mut g = opinion_grant();
+        g.opinion = Some(OpinionGrant { safe: REAL_SAFE.into() });
+        let c = setup_with(g);
+        let cases = [
+            (serde_json::json!({ "kind": "approve_usdt", "amount": "1000000000000000000000" }), 0, 3, "86b2914738e16aa48b01ff675f1f9aa3479513ecd90afb8e4fd402713a406d12"),
+            (serde_json::json!({ "kind": "approve_shares", "approved": true }), 0, 4, "a8c86e1f6a87e4adb44ea9d19db6ef9443fb726e18d31206059a0d0dcd73b842"),
+            (serde_json::json!({ "kind": "pay_back", "to": FRIEND, "amount": "5000000000000000000" }), 60000, 5, "081d7eff13052c46f20e9572c66a2c4fb8cb50966732bb91c256a02e0564fa48"),
+            (serde_json::json!({ "kind": "redeem", "condition_id": format!("0x{}", "11".repeat(32)), "index_sets": ["1", "2"] }), 0, 6, "3e7da93ad37b63832da1c3ce428fba2edfdab4d8e74719a8485e85b15de2cf40"),
+        ];
+        for (call, gas, nonce, want) in cases {
+            let a = serde_json::json!({ "type": "opinion_safe_tx", "call": call, "safe_tx_gas": gas, "nonce": nonce });
+            assert_eq!(hash_of(&c, a, NOW).unwrap(), want);
+        }
+    }
+
+    #[test]
+    fn safe_tx_rules() {
+        let mut c = setup();
+        // Paying out goes only to a listed recipient, within the USDT cap.
+        let stranger = serde_json::json!({ "kind": "pay_back", "to": STRANGER, "amount": "1" });
+        assert_eq!(try_action(&c, safe_tx(stranger, 0), NOW), Err("recipient not allowed"));
+        let too_much = serde_json::json!({ "kind": "pay_back", "to": FRIEND, "amount": "20000000000000000001" });
+        assert_eq!(try_action(&c, safe_tx(too_much, 0), NOW), Err("over the daily cap"));
+        exec(&mut c, 1, safe_tx(serde_json::json!({ "kind": "pay_back", "to": FRIEND, "amount": "16000000000000000000" }), 0));
+        assert_eq!(c.spent_today(wallet(), "agent-1".into(), format!("evm:56:{}", opinion::USDT)).0, 16 * 10u128.pow(18));
+        // Orders share that cap.
+        assert_eq!(try_action(&c, act(order(0)), NOW + 2000), Err("over the daily cap"));
+        // Approvals count nothing: the exchange takes only what capped orders give.
+        assert_eq!(try_action(&c, safe_tx(serde_json::json!({ "kind": "approve_usdt", "amount": "340282366920938463463374607431768211455" }), 1), NOW), Ok(()));
+        // Redeem: 1 to 8 non-zero index sets, a 32-byte condition.
+        let cid = format!("0x{}", "11".repeat(32));
+        for sets in [serde_json::json!([]), serde_json::json!(["0"]), serde_json::json!(["1", "2", "3", "4", "5", "6", "7", "8", "9"])] {
+            let r = serde_json::json!({ "kind": "redeem", "condition_id": cid, "index_sets": sets });
+            assert_eq!(try_action(&c, safe_tx(r, 1), NOW), Err("1 to 8 non-zero index sets"));
+        }
+        let r = serde_json::json!({ "kind": "redeem", "condition_id": "0x11", "index_sets": ["1"] });
+        assert_eq!(try_action(&c, safe_tx(r, 1), NOW), Err("condition_id must be 32 bytes"));
+        // Anything else isn't a Safe call the extension builds.
+        let bad = serde_json::json!({ "type": "opinion_safe_tx", "call": { "kind": "exec", "to": POOL, "data": "0x" }, "safe_tx_gas": 0, "nonce": 1 });
+        assert!(serde_json::from_value::<Action>(bad).is_err());
+    }
+
+    #[test]
+    fn safe_tx_cant_be_queued() {
+        let c = setup();
+        let s = c.get_session(wallet(), "agent-1".into()).unwrap();
+        for a in [
+            safe_tx(serde_json::json!({ "kind": "pay_back", "to": STRANGER, "amount": "1" }), 0),
+            serde_json::json!({ "type": "opinion_api_key", "action": "create", "timestamp": "1800000000" }),
+        ] {
+            let a: Action = serde_json::from_value(a).unwrap();
+            assert!(rules::check(&s, &a, Mode::Queued, NOW, &wallet(), &ext(), &signer()).is_err());
+        }
+    }
+
+    #[test]
+    fn api_key_message() {
+        // Opinion's documented typed data, signed with `cast wallet sign
+        // --data` by Anvil's public test key: our hash recovers that key.
+        let mut g = opinion_grant();
+        g.evm_self = Some(ANVIL.into());
+        let c = setup_with(g);
+        let k = |action: &str, ts: &str| serde_json::json!({ "type": "opinion_api_key", "action": action, "timestamp": ts });
+        let h = hash_of(&c, k("create", "1800000000"), NOW).unwrap();
+        let sig = "0x574565ba5cc63ee1c16d1fd831269ceb91c2e4bb9f9590392723a67fc8db86544c417c1f47df6e00803629adb8f8a8e3ae126a802429a38dde255c8011ac868c1c";
+        assert_eq!(recover(&h, sig), ANVIL);
+        assert_eq!(hash_of(&c, k("transfer", "1800000000"), NOW), Err("action is create, get or delete"));
+        for ts in ["", "01800000000", "1800000000.5", "0x6b49d200"] {
+            assert_eq!(hash_of(&c, k("get", ts), NOW), Err("timestamp is Unix seconds"));
+        }
+        assert_eq!(hash_of(&c, k("get", "1800000301"), NOW), Err("timestamp must be within 5 minutes"));
+        assert_eq!(hash_of(&c, k("get", "1799999699"), NOW), Err("timestamp must be within 5 minutes"));
+        assert!(hash_of(&c, k("delete", "1800000300"), NOW).is_ok());
+    }
+}
+
+// ---- Aster (aster.rs) ----
+mod aster_perps {
+    use super::*;
+    use crate::aster;
+    use crate::rules::{AsterGrant, AsterMarket};
+
+    const AGENT: &str = "0x1111111111111111111111111111111111111111";
+    // Anvil's first test account: its key is public, used only for vectors.
+    const ANVIL: &str = "f39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+    fn recover(hash: [u8; 32], sig_hex: &str) -> String {
+        use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
+        let sig = hex::decode(sig_hex.trim_start_matches("0x")).unwrap();
+        let rid = RecoveryId::from_byte(sig[64] - 27).unwrap();
+        let key = VerifyingKey::recover_from_prehash(&hash, &Signature::from_slice(&sig[..64]).unwrap(), rid).unwrap();
+        let pt = key.to_encoded_point(false);
+        hex::encode(&near_sdk::env::keccak256_array(&pt.as_bytes()[1..])[12..])
+    }
+
+    fn setup() -> Extension {
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        let mut g = grant();
+        g.aster = Some(AsterGrant { agent: AGENT.into(), markets: vec![AsterMarket { symbol: "BTCUSDT".into(), max_leverage: 5 }] });
+        g.caps.push(Cap { asset: aster::CAP.into(), daily: U128(1_000_000_000) }); // $1,000
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), g);
+        c
+    }
+    fn nonce() -> u64 {
+        (NOW + 1000) * 1000
+    }
+    fn order(price: &str, qty: &str) -> serde_json::Value {
+        serde_json::json!({ "type": "aster_order", "symbol": "BTCUSDT", "is_buy": true, "tif": "GTC",
+            "quantity": qty, "price": price, "reduce_only": false, "nonce": nonce() })
+    }
+
+    #[test]
+    fn digests_match_foundrys_eip712() {
+        // `cast wallet sign --data` of the same typed data (Message{msg},
+        // AsterSignTransaction) with Anvil's public key 0 recovers to it.
+        let msg = "symbol=BTCUSDT&side=BUY&type=LIMIT&timeInForce=GTC&quantity=0.01&price=90000&reduceOnly=false&nonce=1800000000000000&signer=0x1111111111111111111111111111111111111111";
+        assert_eq!(recover(aster::digest(1666, msg), "0x9fff85d8c970f6e7793c2921f8b5b8c9a4d70a6a6d427e09e1d23dc469b3b8c66fe1d131c086a2b2d68599d14c450aff1fa8c9520187b7f04937d633b8a59ebd1c"), ANVIL);
+        let msg = "user=0x2222222222222222222222222222222222222222&nonce=1800000000000000&agentName=marvii&agentAddress=0x1111111111111111111111111111111111111111&expired=1807776000000&signatureChainId=56&canSpotTrade=false&canPerpTrade=true&canWithdraw=false&ipWhitelist=";
+        assert_eq!(recover(aster::digest(56, msg), "0x898eb493beec5fe165d5232e01bdadffd9b7ec54e491dcb707400b8bc3a3ad35375c37884311414c00215491ded28f656fe038b17faa78da3c8b2bc8a4dd4da61c"), ANVIL);
+    }
+
+    #[test]
+    fn checksum_matches_eip55() {
+        // EIP-55's own example, and `cast to-check-sum-address`.
+        let a = crate::evm::parse_address("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed").unwrap();
+        assert_eq!(aster::checksum(&a), "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    }
+
+    #[test]
+    fn builds_the_exact_strings() {
+        let g = AsterGrant { agent: AGENT.into(), markets: vec![AsterMarket { symbol: "BTCUSDT".into(), max_leverage: 5 }] };
+        let n = nonce();
+        let c = aster::order(&g, "BTCUSDT", false, "IOC", "0.01", "90000", true, n, NOW).unwrap();
+        assert_eq!(c.msg, format!("symbol=BTCUSDT&side=SELL&type=LIMIT&timeInForce=IOC&quantity=0.01&price=90000&reduceOnly=true&nonce={n}&signer={AGENT}"));
+        assert_eq!(c.path, "aster");
+        assert_eq!(c.spends, vec![(aster::CAP.to_string(), 900_000_000)]);
+        let c = aster::cancel(&g, "BTCUSDT", 42, n, NOW).unwrap();
+        assert_eq!(c.msg, format!("symbol=BTCUSDT&orderId=42&nonce={n}&signer={AGENT}"));
+        let c = aster::leverage(&g, "BTCUSDT", 3, n, NOW).unwrap();
+        assert_eq!(c.msg, format!("symbol=BTCUSDT&leverage=3&nonce={n}&signer={AGENT}"));
+        let c = aster::approve_agent(&g, Some(SELF), "marvii", NOW + 86_400_000, n, NOW).unwrap();
+        assert_eq!(c.path, "evm");
+        assert_eq!(c.msg, format!("user={SELF}&nonce={n}&agentName=marvii&agentAddress={AGENT}&expired={}&signatureChainId=56&canSpotTrade=false&canPerpTrade=true&canWithdraw=false&ipWhitelist=", NOW + 86_400_000));
+        assert_eq!(c.hash, aster::digest(56, &c.msg));
+    }
+
+    #[test]
+    fn rules() {
+        let c = setup();
+        let at = NOW + 1000;
+        // 0.01 BTC at $90,000: $900, under the $1,000 cap.
+        assert_eq!(try_action(&c, order("90000", "0.01"), at), Ok(()));
+        assert_eq!(try_action(&c, order("90000", "0.02"), at), Err("over the daily cap"));
+        let mut o = order("90000", "0.01");
+        o["symbol"] = serde_json::json!("ETHUSDT");
+        assert_eq!(try_action(&c, o, at), Err("Aster market not allowed"));
+        let mut o = order("90000", "0.01");
+        o["symbol"] = serde_json::json!("BTCUSDT&type=MARKET");
+        assert_eq!(try_action(&c, o, at), Err("not an Aster symbol"));
+        let mut o = order("90000", "0.01");
+        o["tif"] = serde_json::json!("GTD");
+        assert_eq!(try_action(&c, o, at), Err("time in force must be GTC, IOC, FOK or GTX"));
+        assert!(try_action(&c, order("90000&x=1", "0.01"), at).is_err());
+        let mut o = order("90000", "0.01");
+        o["nonce"] = serde_json::json!((NOW - 10 * 60 * 1000) * 1000);
+        assert_eq!(try_action(&c, o, at), Err("Aster nonce must be within 5 minutes of now"));
+        let n = nonce();
+        let lev = |l: u32| serde_json::json!({ "type": "aster_leverage", "symbol": "BTCUSDT", "leverage": l, "nonce": n });
+        assert_eq!(try_action(&c, lev(5), at), Ok(()));
+        assert_eq!(try_action(&c, lev(6), at), Err("leverage above what the grant allows"));
+        let cancel = serde_json::json!({ "type": "aster_cancel", "symbol": "BTCUSDT", "order_id": 7, "nonce": n });
+        assert_eq!(try_action(&c, cancel, at), Ok(()));
+        let approve = |name: &str, exp: u64| serde_json::json!({ "type": "aster_approve_agent", "agent_name": name, "expired_ms": exp, "nonce": n });
+        assert_eq!(try_action(&c, approve("marvii", NOW + 30 * 86_400_000), at), Ok(()));
+        assert_eq!(try_action(&c, approve("marvii", NOW + 91 * 86_400_000), at), Err("the agent must expire within 90 days"));
+        assert_eq!(try_action(&c, approve("x&canWithdraw=true", NOW + 86_400_000), at), Err("agent name: letters, digits, _ and - only"));
+    }
+
+    #[test]
+    fn needs_aster_on_the_grant() {
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), grant());
+        assert_eq!(try_action(&c, order("90000", "0.01"), NOW + 1000), Err("Aster not allowed"));
     }
 }
 
@@ -2496,5 +2537,178 @@ mod phoenix_perps {
         assert_eq!(spend(&run(&s, a.clone()).unwrap(), "sol"), crate::perps::SUBACCOUNT_RENT + 5_000);
         a["instructions"] = serde_json::json!([register(128)]);
         assert_eq!(refused(&s, a), "only the account's own trader accounts");
+    }
+}
+
+// ---- Synthetix (synthetix.rs) ----
+mod synthetix_perps {
+    use super::*;
+    use crate::rules::{SynthetixGrant, SynthetixMarket};
+    use crate::synthetix as snx;
+    use near_sdk::json_types::U64;
+
+    const OWNER: &str = "0x2222222222222222222222222222222222222222";
+    const TRADER: &str = "0x1111111111111111111111111111111111111111";
+    const MANAGER: &str = "0x3333333333333333333333333333333333333333";
+    const SUB: u64 = 1_867_542_890_123_456_789;
+    // Anvil's first test account: its key is public, used only for vectors.
+    const ANVIL: &str = "f39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+    const N: u64 = 1_800_000_000_000;
+    const EXP: u64 = 1_800_000_100; // NOW in seconds, plus 100
+
+    fn recover(hash: [u8; 32], sig_hex: &str) -> String {
+        use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
+        let sig = hex::decode(sig_hex.trim_start_matches("0x")).unwrap();
+        let rid = RecoveryId::from_byte(sig[64] - 27).unwrap();
+        let key = VerifyingKey::recover_from_prehash(&hash, &Signature::from_slice(&sig[..64]).unwrap(), rid).unwrap();
+        let pt = key.to_encoded_point(false);
+        hex::encode(&near_sdk::env::keccak256_array(&pt.as_bytes()[1..])[12..])
+    }
+
+    fn sg() -> SynthetixGrant {
+        SynthetixGrant {
+            owner: OWNER.into(),
+            manager: MANAGER.into(),
+            trader: TRADER.into(),
+            sub_account_id: U64(SUB),
+            markets: vec![
+                SynthetixMarket { symbol: "BTC-USDT".into(), max_leverage: 5 },
+                SynthetixMarket { symbol: "ETH-USDT".into(), max_leverage: 10 },
+            ],
+        }
+    }
+
+    fn setup() -> Extension {
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        let mut g = grant();
+        g.synthetix = Some(sg());
+        g.caps.push(Cap { asset: snx::CAP.into(), daily: U128(1_000_000_000) }); // $1,000
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), g);
+        c
+    }
+
+    fn order(price: &str, qty: &str) -> serde_json::Value {
+        serde_json::json!({ "type": "synthetix_order", "symbol": "BTC-USDT", "is_buy": true, "order_type": "limitGtc",
+            "quantity": qty, "price": price, "reduce_only": false, "nonce": N, "expires_after": EXP })
+    }
+
+    #[test]
+    fn digests_match_foundrys_eip712() {
+        // `cast wallet sign --data` of the same typed data (Synthetix's
+        // domain and types) with Anvil's public key 0 recovers to it.
+        let g = sg();
+        let c = snx::order(&g, "BTC-USDT", true, "limitGtc", "0.01", "90000", false, "0x1234567890abcdef1234567890abcdef", N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0xacb5e8e0c0fb0d94d960556d169207eefd58440fe622d477728abf2fb4d788e75bf9b2a12d878efe5048c5ad4780a35a1c64baadc1da881aa71e07c47860b74a1b"), ANVIL);
+        let c = snx::cancel(&g, &[42, 43], N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x71690f5753a3a420a78bc3b15babc2fb87bad516dc0596480817bbe80129a6eb5553442838719d5802bfd9b75bcd7dd9ae951df018570df66a5d7055ebe063e61b"), ANVIL);
+        let c = snx::cancel_all(&g, &["BTC-USDT".into(), "ETH-USDT".into()], N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x3c547e9c2658fb4f5e2f3dc3bab85b349e11822562813c84a4b1fbac98d874d969320184a862f7b927d67d247a5d74f340dbab9bb79b228b7cff8bf0fd0e54051c"), ANVIL);
+        let c = snx::leverage(&g, "BTC-USDT", 5, N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x46a611931f107c8e9a4dfbe2683bc685172af47e36738c9c8c4759a55704b08a221b249b66604bf7bb928826f37ceefb2a71f0c231aa133f280b65f5cc00f1081c"), ANVIL);
+        let c = snx::withdraw(&g, "USDT", "1000.5", N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x2a15ca0eabbf6ed2f2eaf451f8bae44b6145714c9ee9a95fe5343893b78ea63a08b266112fd49d48c0b71e7d4539385297754994fb001922dfd368ff9a8198081b"), ANVIL);
+        let c = snx::add_trader(&g, 1_802_592_000_000, N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x9d98e7ef2ffb2711fe4baa34e7fad9c145e7b5743b72f9522608efdc17b707db20a06def88415f3891e8f3a765f9bc20d6029f68a4ce597bbca1545fd1a413231b"), ANVIL);
+        let c = snx::remove_trader(&g, N, EXP, NOW).unwrap();
+        assert_eq!(recover(c.hash, "0x6fb7d319ce95dac38fbb9cc6b426d399a4cad5f253586c2b636c4a68ffebbb6c6ae72c877976bcb8a0dc19c84d048a20900827cf1b4ce460a6a73c80cd1501651c"), ANVIL);
+    }
+
+    #[test]
+    fn each_key_signs_only_its_own_actions() {
+        let g = sg();
+        assert_eq!(snx::order(&g, "BTC-USDT", false, "limitIoc", "0.01", "90000", true, "", N, EXP, NOW).unwrap().path, snx::TRADER_PATH);
+        assert_eq!(snx::cancel(&g, &[1], N, EXP, NOW).unwrap().path, snx::TRADER_PATH);
+        assert_eq!(snx::cancel_all(&g, &["BTC-USDT".into()], N, EXP, NOW).unwrap().path, snx::TRADER_PATH);
+        assert_eq!(snx::leverage(&g, "ETH-USDT", 10, N, EXP, NOW).unwrap().path, snx::TRADER_PATH);
+        assert_eq!(snx::withdraw(&g, "USDC", "5", N, EXP, NOW).unwrap().path, snx::MANAGER_PATH);
+        assert_eq!(snx::add_trader(&g, NOW + 86_400_000, N, EXP, NOW).unwrap().path, snx::MANAGER_PATH);
+        assert_eq!(snx::remove_trader(&g, N, EXP, NOW).unwrap().path, snx::MANAGER_PATH);
+        // Orders spend price x quantity in micro-USD, reduce-only included.
+        let c = snx::order(&g, "BTC-USDT", false, "limitAlo", "0.01", "90000", true, "", N, EXP, NOW).unwrap();
+        assert_eq!(c.spends, vec![(snx::CAP.to_string(), 900_000_000)]);
+        assert!(snx::withdraw(&g, "USDC", "5", N, EXP, NOW).unwrap().spends.is_empty());
+    }
+
+    #[test]
+    fn rules() {
+        let c = setup();
+        // 0.01 BTC at $90,000: $900, under the $1,000 cap.
+        assert_eq!(try_action(&c, order("90000", "0.01"), NOW), Ok(()));
+        assert_eq!(try_action(&c, order("90000", "0.02"), NOW), Err("over the daily cap"));
+        let with = |k: &str, v: serde_json::Value| {
+            let mut o = order("90000", "0.01");
+            o[k] = v;
+            o
+        };
+        assert_eq!(try_action(&c, with("symbol", serde_json::json!("SOL-USDT")), NOW), Err("Synthetix market not allowed"));
+        assert_eq!(try_action(&c, with("symbol", serde_json::json!("btc-usdt")), NOW), Err("not a Synthetix symbol"));
+        assert_eq!(try_action(&c, with("order_type", serde_json::json!("market")), NOW), Err("order type must be limitGtc, limitIoc or limitAlo"));
+        assert_eq!(try_action(&c, with("order_type", serde_json::json!("triggerSl")), NOW), Err("order type must be limitGtc, limitIoc or limitAlo"));
+        assert_eq!(try_action(&c, with("client_order_id", serde_json::json!("0xABC")), NOW), Err("client order ID must be empty or 0x and 32 hex digits"));
+        assert!(try_action(&c, with("price", serde_json::json!("90000.00")), NOW).is_err());
+        assert_eq!(try_action(&c, with("nonce", serde_json::json!(0)), NOW), Err("Synthetix nonce must be positive"));
+        // Expiry in Unix seconds, after now and within 5 minutes.
+        let now_s = NOW / 1000;
+        assert_eq!(try_action(&c, with("expires_after", serde_json::json!(now_s)), NOW), Err("Synthetix requests must expire within 5 minutes"));
+        assert_eq!(try_action(&c, with("expires_after", serde_json::json!(now_s + 301)), NOW), Err("Synthetix requests must expire within 5 minutes"));
+        assert_eq!(try_action(&c, with("expires_after", serde_json::json!(NOW + 60_000)), NOW), Err("Synthetix requests must expire within 5 minutes"));
+
+        let lev = |l: u32| serde_json::json!({ "type": "synthetix_leverage", "symbol": "BTC-USDT", "leverage": l, "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, lev(5), NOW), Ok(()));
+        assert_eq!(try_action(&c, lev(6), NOW), Err("leverage above what the grant allows"));
+        let cancel = |ids: Vec<u64>| serde_json::json!({ "type": "synthetix_cancel", "order_ids": ids, "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, cancel(vec![7]), NOW), Ok(()));
+        assert_eq!(try_action(&c, cancel(vec![]), NOW), Err("cancel 1 to 32 orders"));
+        assert_eq!(try_action(&c, cancel((0..33).collect()), NOW), Err("cancel 1 to 32 orders"));
+        let all = |s: Vec<&str>| serde_json::json!({ "type": "synthetix_cancel_all", "symbols": s, "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, all(vec!["BTC-USDT"]), NOW), Ok(()));
+        assert_eq!(try_action(&c, all(vec!["*"]), NOW), Err("not a Synthetix symbol"));
+
+        let withdraw = |sym: &str, amt: &str| serde_json::json!({ "type": "synthetix_withdraw", "symbol": sym, "amount": amt, "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, withdraw("USDT", "1000.5"), NOW), Ok(()));
+        assert_eq!(try_action(&c, withdraw("USDT\",\"destination", "1"), NOW), Err("not a Synthetix collateral symbol"));
+        let add = |at: u64| serde_json::json!({ "type": "synthetix_add_trader", "expires_at_ms": at, "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, add(NOW + 30 * 86_400_000), NOW), Ok(()));
+        assert_eq!(try_action(&c, add(0), NOW), Err("the trading key must expire within 90 days"));
+        assert_eq!(try_action(&c, add(NOW + 91 * 86_400_000), NOW), Err("the trading key must expire within 90 days"));
+        let remove = serde_json::json!({ "type": "synthetix_remove_trader", "nonce": N, "expires_after": EXP });
+        assert_eq!(try_action(&c, remove, NOW), Ok(()));
+    }
+
+    #[test]
+    fn grants_are_checked() {
+        ctx(owner(), NearToken::ZERO, NOW);
+        let check = |x: SynthetixGrant| {
+            let mut g = grant();
+            g.synthetix = Some(x);
+            rules::validate_grant(&g, "agent-1", NOW, &wallet(), &ext(), &signer())
+        };
+        assert_eq!(check(sg()), Ok(()));
+        let mut x = sg();
+        x.trader = MANAGER.into();
+        assert_eq!(check(x), Err("Synthetix owner, manager and trading key must differ"));
+        let mut x = sg();
+        x.manager = OWNER.into();
+        assert_eq!(check(x), Err("Synthetix owner, manager and trading key must differ"));
+        let mut x = sg();
+        x.markets.push(SynthetixMarket { symbol: "BTC-USDT".into(), max_leverage: 2 });
+        assert_eq!(check(x), Err("bad or repeated Synthetix market"));
+        let mut x = sg();
+        x.markets[0].max_leverage = 101;
+        assert_eq!(check(x), Err("Synthetix leverage must be 1 to 100"));
+        let mut x = sg();
+        x.markets.clear();
+        assert_eq!(check(x), Err("a Synthetix grant names 1 to 16 markets"));
+    }
+
+    #[test]
+    fn needs_synthetix_on_the_grant() {
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), grant());
+        assert_eq!(try_action(&c, order("90000", "0.01"), NOW), Err("Synthetix not allowed"));
     }
 }

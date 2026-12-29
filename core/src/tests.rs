@@ -41,6 +41,24 @@ fn account_id_matches_sdk() {
     assert_eq!(wallet_account_id(&hex::encode(code), &sec1, ext.as_str()).unwrap(), w.account_id().to_string());
 }
 
+#[test]
+fn account_id_on_the_deployer_matches_sdk() {
+    // A wallet on our deployer instance: the SDK's own derivation, and a
+    // different address from the same key on a code hash.
+    let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
+    let ext: defuse_wallet::AccountId = "ext.testnet".parse().unwrap();
+    let inst: defuse_wallet::AccountId = "0s29e346108955b88c2d180a4ba17662b1f2cc1028".parse().unwrap();
+    let w = WalletBuilder::new()
+        .extension(ext.clone())
+        .build::<WalletWebauthn<P256, IgnoreUserVerification>, _>(GlobalContractId::AccountId(inst.clone()), MockWalletWebauthnSigner::new(key.clone()));
+    let sec1 = hex::encode(key.verifying_key().to_sec1_point(false).as_bytes());
+    let id = wallet_account_id(inst.as_str(), &sec1, ext.as_str()).unwrap();
+    assert_eq!(id, w.account_id().to_string());
+    assert_ne!(id, wallet_account_id(&hex::encode([9u8; 32]), &sec1, ext.as_str()).unwrap());
+    assert!(matches!(code_id("0x0909090909090909090909090909090909090909090909090909090909090909"), Ok(GlobalContractId::CodeHash(_))));
+    assert!(code_id("not an account!").is_err());
+}
+
 /// What a real authenticator does: DER-sign sha256(authData || sha256(clientDataJSON)).
 fn assert_with(key: &SigningKey, msg: &str, high_s: bool) -> String {
     use p256::ecdsa::signature::Signer;
@@ -798,4 +816,21 @@ fn stellar_owner_send() {
     assert!(stellar::stellar_payment(&k, to, "5000000", true, 100, "1", 1.0, "").is_err());
     assert!(stellar::stellar_payment(&k, "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJS", "1", false, 100, "1", 1.0, "").is_err());
     assert!(stellar::stellar_payment(&k, to, "1", false, 100, "1", 1.0, "this memo is far too long to fit").is_err());
+}
+
+#[test]
+fn key_message_hash_matches_the_wallet() {
+    // The vectors in near/wallet's tests (`key_message_hash_vector`).
+    let m = r#"{"chain_id":"testnet","signer_id":"0s1111111111111111111111111111111111111111","nonce":3,"expires_at_ms":1800000060000,"action":{"type":"propose","change":{"type":"add","key":"02550f471003f3df97c3df506ac797f6721fb1a1fb7b8f6f83d224498a65c88e24"}}}"#;
+    assert_eq!(key_message_hash(m).unwrap(), "3396a010c285c8135f08a10f56032ddc502c02a9d29e54de50bc0077376f0c05");
+    let c = r#"{"chain_id":"testnet","signer_id":"0s1111111111111111111111111111111111111111","nonce":3,"expires_at_ms":1800000060000,"action":{"type":"cancel","id":5}}"#;
+    assert_eq!(key_message_hash(c).unwrap(), "50141b46b5942bad834038abc0fdb7d6ab4c1921aac8668bb00162fc7f0ed2dd");
+    assert!(key_message_hash(&m.replace("\"add\"", "\"swap\"")).is_err());
+}
+
+#[test]
+fn first_key_from_the_wallet_view() {
+    let k = P256CompressedPublicKey(hex::decode(PK).unwrap().try_into().unwrap());
+    assert_eq!(first_key_hex(&k.to_string()).unwrap(), PK);
+    assert!(first_key_hex("p256:nonsense").is_err());
 }

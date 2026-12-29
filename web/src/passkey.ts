@@ -7,7 +7,10 @@ export const fromHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => 
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
-export type Passkey = { credentialId: string; publicKey: string };
+/** `publicKey` is the wallet's first passkey (its address comes from it).
+ *  `key` is set when this passkey is another one the wallet added (wallet
+ *  v2): its compressed public key, which every proof names. */
+export type Passkey = { credentialId: string; publicKey: string; key?: string };
 
 /** Marvii's wallet sites. Each is its own passkey domain, with its own wallets. */
 const SITES = ['near.marvii.tech', 'near.marvii.xyz'];
@@ -33,12 +36,15 @@ function checkDomain() {
 // followed by the 65-byte uncompressed point.
 const P256_SPKI_PREFIX = '3059301306072a8648ce3d020106082a8648ce3d030107034200';
 
-export async function createPasskey(name: string): Promise<Passkey> {
+/** `userId` is the WebAuthn user handle the passkey keeps. A backup passkey
+ *  keeps its wallet's account ID there, so it can find the wallet again
+ *  (its own key doesn't give the wallet's address). */
+export async function createPasskey(name: string, userId?: Uint8Array<ArrayBuffer>): Promise<Passkey> {
   checkDomain();
   const cred = (await navigator.credentials.create({
     publicKey: {
       rp: { id: RP_ID, name: 'Marvii' },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name, displayName: name },
+      user: { id: userId ?? crypto.getRandomValues(new Uint8Array(16)), name, displayName: name },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }], // ES256 only: the wallet checks P-256
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
@@ -86,6 +92,8 @@ export async function discoverPasskey() {
   if (!cred) throw new Error('Cancelled');
   const r = cred.response as AuthenticatorAssertionResponse;
   return {
+    /** The user handle as text, if it is a wallet's account ID (backup passkeys). */
+    walletHint: r.userHandle && /^0s[0-9a-f]{40}$/.test(new TextDecoder().decode(r.userHandle)) ? new TextDecoder().decode(r.userHandle) : null,
     credentialId: b64url(cred.rawId),
     authenticatorData: hex(r.authenticatorData),
     clientDataJSON: new TextDecoder().decode(r.clientDataJSON),

@@ -1,0 +1,33 @@
+[package]
+name = "marvii-near-timelock"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+repository = "https://github.com/replico-labs/marvii-near"
+description = "The owner of Marvii's wallet-code deployer: every approval of new wallet code waits a delay, in public, before it can take effect."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-sdk = "5.30.0"
+serde = { version = "1", features = ["derive"] }
+hex = "0.4"
+
+[dev-dependencies]
+near-sdk = { version = "5.30.0", features = ["unit-testing"] }
+
+[profile.release]
+codegen-units = 1
+opt-level = "z"
+lto = true
+debug = false
+panic = "abort"
+overflow-checks = true
+
+[package.metadata.near.reproducible_build]
+image = "sourcescan/cargo-near:0.22.0-rust-1.97.1"
+image_digest = "sha256:7467038bdddc86484b73b416eeadce926ff59013e128e53dec5a19e1cb4b2234"
+passed_env = ["MARVII_TIMELOCK_MIN_DELAY_MS"]
+container_build_command = ["cargo", "near", "build", "non-reproducible-wasm", "--locked", "--no-abi"]

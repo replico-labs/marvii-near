@@ -8,9 +8,13 @@
 //! - Hosted: `MARVII_RELAYER_SECRET_KEY` (`ed25519:…`, the paying account's
 //!   key, the only secret), `MARVII_RELAYER_ACCOUNT`, `MARVII_NEAR_EXTENSION`,
 //!   `MARVII_NEAR_KNOWN_EXTENSIONS` (comma-separated older versions) and
-//!   `MARVII_NEAR_WALLET_CODE_HASH` (hex); `BIND=0.0.0.0`.
+//!   `MARVII_NEAR_WALLET_CODE` (the wallet code new wallets use: our Global
+//!   Deployer instance's account, so their code can be upgraded) and
+//!   `MARVII_NEAR_WALLET_CODE_HASH` (hex: the fixed code of wallets created
+//!   before it; either may be left out, not both); `BIND=0.0.0.0`.
 //! - Local: `MARVII_NEAR_KEYS`, the directory the devtool writes
-//!   (`deployer.json`, `extension*.json`, `wallet_code_hash.txt`).
+//!   (`deployer.json`, `extension*.json`, `wallet_code_hash.txt`, and
+//!   `wallet_code.txt` once `devtool publish-deployer` has run).
 //! - Keys are never printed.
 //! - `MARVII_NEAR_RPC` (default `https://rpc.testnet.fastnear.com`; NEAR's own
 //!   `rpc.testnet.near.org` is deprecated and refuses requests with HTTP 429),
@@ -47,6 +51,7 @@ use std::{fs, path::PathBuf, sync::{Arc, Mutex}};
 use tower_http::cors::CorsLayer;
 
 mod chains;
+mod evm;
 mod limits;
 mod tokens;
 
@@ -66,7 +71,13 @@ struct App {
     rpc: String,
     signer: String,
     extension: String,
-    code_hash: String,
+    /// The wallet code new wallets use (`marvii_near_core::code_id`).
+    wallet_code: String,
+    /// Every wallet code we accept, `wallet_code` first: a wallet's address
+    /// comes from the code it was created with, which never changes.
+    wallet_codes: Vec<String>,
+    /// The fixed code hash of the first wallets, for pages that only know it.
+    legacy_code_hash: Option<String>,
     /// Every extension we've deployed (`extension*.json`). A wallet's
     /// address comes from the one it was created with; it may have moved to
     /// a newer one since.
@@ -111,7 +122,7 @@ async fn main() -> Result<()> {
     let rpc = env_or("MARVII_NEAR_RPC", "https://rpc.testnet.fastnear.com");
     let chain = env_or("MARVII_NEAR_CHAIN", "testnet");
     let mut names = std::env::var("MARVII_NAMES_REGISTRY").ok().filter(|s| !s.is_empty());
-    let (payer, secret, extension, known_extensions, code_hash) = match std::env::var("MARVII_RELAYER_SECRET_KEY") {
+    let (payer, secret, extension, known_extensions, (code, legacy)) = match std::env::var("MARVII_RELAYER_SECRET_KEY") {
         // Hosted: one secret (the paying account's key); the rest is public.
         Ok(secret) => {
             let ext = std::env::var("MARVII_NEAR_EXTENSION").context("set MARVII_NEAR_EXTENSION")?;
@@ -124,7 +135,7 @@ async fn main() -> Result<()> {
                 secret,
                 ext,
                 known,
-                std::env::var("MARVII_NEAR_WALLET_CODE_HASH").context("set MARVII_NEAR_WALLET_CODE_HASH")?,
+                (std::env::var("MARVII_NEAR_WALLET_CODE").ok().filter(|s| !s.is_empty()), std::env::var("MARVII_NEAR_WALLET_CODE_HASH").ok().filter(|s| !s.is_empty())),
             )
         }
         // Local: the keys directory the devtool writes.
@@ -141,13 +152,20 @@ async fn main() -> Result<()> {
                     }
                 }
             }
-            let code_hash = fs::read_to_string(dir.join("wallet_code_hash.txt"))?.trim().to_string();
+            let read = |f: &str| fs::read_to_string(dir.join(f)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            let codes = (read("wallet_code.txt"), read("wallet_code_hash.txt"));
             if names.is_none() {
                 names = load_key(&dir, "names").ok().map(|(account, _)| account);
             }
-            (payer, secret, extension, known, code_hash)
+            (payer, secret, extension, known, codes)
         }
     };
+    let wallet_code = code.clone().or(legacy.clone()).context("set MARVII_NEAR_WALLET_CODE or MARVII_NEAR_WALLET_CODE_HASH")?;
+    let mut wallet_codes = vec![wallet_code.clone()];
+    wallet_codes.extend(legacy.clone().filter(|l| *l != wallet_code));
+    for c in &wallet_codes {
+        marvii_near_core::code_id(c).map_err(|e| anyhow!("wallet code {c}: {e}"))?;
+    }
     let near = Near::custom(rpc.clone(), chain.clone()).credentials(secret, payer.as_str())?.build();
     let app = Arc::new(App {
         near,
@@ -157,7 +175,9 @@ async fn main() -> Result<()> {
         rpc,
         signer: env_or("MARVII_NEAR_SIGNER", "v1.signer-prod.testnet"),
         extension,
-        code_hash,
+        wallet_code,
+        wallet_codes,
+        legacy_code_hash: legacy,
         known_extensions,
         pending: Mutex::new(Vec::new()),
         connects: Mutex::new(Vec::new()),
@@ -177,8 +197,11 @@ async fn main() -> Result<()> {
         .allow_headers([axum::http::header::CONTENT_TYPE]);
     let router = Router::new()
         .route("/config", get(config))
+        .route("/evm/{chain_id}/rpc", post(evm::rpc))
         .route("/wallet/relay", post(relay))
         .route("/wallet/fund", post(fund))
+        .route("/wallet/keys", post(keys_execute))
+        .route("/wallet/keys/apply", post(keys_apply))
         .route("/agent/execute", post(agent_execute))
         .route("/agent/propose", post(agent_propose))
         .route("/queued/{id}/execute", post(queued_execute))
@@ -218,7 +241,11 @@ async fn main() -> Result<()> {
 async fn config(State(a): State<Shared>) -> Json<Value> {
     Json(json!({
         "chain_id": a.chain, "rpc": a.rpc, "signer": a.signer,
-        "extension": a.extension, "wallet_code_hash": a.code_hash, "names": a.names,
+        "extension": a.extension, "names": a.names,
+        // New wallets use `wallet_code`; `wallet_codes` lists every code a
+        // wallet of ours may have been created with (recovery tries each).
+        "wallet_code": a.wallet_code, "wallet_codes": a.wallet_codes,
+        "wallet_code_hash": a.legacy_code_hash.as_ref().unwrap_or(&a.wallet_code),
         // Earlier Marvii extensions, which a wallet may still have: the page
         // offers to move it to the current one.
         "known_extensions": a.known_extensions,
@@ -278,14 +305,23 @@ async fn forward_loop(a: Shared) {
     }
 }
 
-/// Checks the public key gives this wallet with our code and extension.
-fn our_wallet(a: &App, public_key: &str, wallet: &str) -> Result<(), String> {
-    for ext in &a.known_extensions {
-        if marvii_near_core::wallet_account_id(&a.code_hash, public_key, ext)? == wallet {
-            return Ok(());
+/// The state init that gives this wallet from the public key: one of our
+/// wallet codes and one of our extension versions.
+fn our_state_init(a: &App, public_key: &str, wallet: &str) -> Result<marvii_near_core::StateInit, String> {
+    for code in &a.wallet_codes {
+        for ext in &a.known_extensions {
+            let si = marvii_near_core::state_init(code, public_key, ext)?;
+            if si.derive_account_id().as_str() == wallet {
+                return Ok(si);
+            }
         }
     }
     Err("not a Marvii wallet".into())
+}
+
+/// Checks the public key gives this wallet with our code and extension.
+fn our_wallet(a: &App, public_key: &str, wallet: &str) -> Result<(), String> {
+    our_state_init(a, public_key, wallet).map(|_| ())
 }
 
 async fn initialized(a: &App, wallet: &str) -> Result<bool, String> {
@@ -296,6 +332,80 @@ async fn initialized(a: &App, wallet: &str) -> Result<bool, String> {
         Err(RpcError::AccountNotFound { .. }) => Ok(false),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Checks `key` (compressed hex) is one of the wallet's current passkeys.
+/// Wallets still on v1 code have no `m_keys` and only their first passkey.
+async fn on_wallet(a: &App, wallet: &str, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
+    let v: Value = a.near.view(wallet, "m_keys").await.map_err(|_| bad("this wallet has only its first passkey"))?;
+    let listed = v["keys"].as_array().is_some_and(|ks| ks.iter().any(|k| k.as_str() == Some(key)));
+    if listed { Ok(()) } else { Err(bad("that passkey is not on this wallet")) }
+}
+
+#[derive(Deserialize)]
+struct KeysBody {
+    /// The wallet's first passkey (its address comes from it), SEC1 or
+    /// compressed hex.
+    public_key: String,
+    /// A wallet v2 `KeyMessage` (JSON).
+    msg: Value,
+    proof: String,
+}
+
+/// Relays a passkey-signed key change (add or remove a passkey, or cancel
+/// one) to the wallet's `m_execute_keys`. The wallet checks it again; the
+/// change itself waits the wallet's delay.
+async fn keys_execute(State(a): State<Shared>, Json(b): Json<KeysBody>) -> Reply {
+    let wallet = b.msg["signer_id"].as_str().ok_or_else(|| bad("signer_id"))?.to_string();
+    our_wallet(&a, &b.public_key, &wallet).map_err(bad)?;
+    if b.msg["chain_id"].as_str() != Some(a.chain.as_str()) {
+        return Err(bad("wrong chain_id"));
+    }
+    if !marvii_near_core::verify_key_proof(&b.public_key, &b.msg.to_string(), &b.proof).map_err(bad)? {
+        return Err(bad("passkey signature does not verify"));
+    }
+    let signer = match marvii_near_core::proof_key(&b.proof) {
+        Some(k) => k,
+        None => marvii_near_core::compress_public_key(&b.public_key).map_err(bad)?,
+    };
+    on_wallet(&a, &wallet, &signer).await?;
+    a.limits.charge(&wallet).map_err(bad)?;
+    let out = a
+        .near
+        .call(wallet.as_str(), "m_execute_keys")
+        .args(json!({ "msg": b.msg, "proof": b.proof }))
+        .gas(Gas::from_tgas(50))
+        .send()
+        .wait_until::<Final>()
+        .await
+        .map_err(bad)?;
+    Ok(Json(summarize(&a, &out)))
+}
+
+#[derive(Deserialize)]
+struct ApplyBody {
+    wallet: String,
+    id: u32,
+}
+
+/// Applies a key change whose delay has passed (anyone may; we pay gas).
+async fn keys_apply(State(a): State<Shared>, Json(b): Json<ApplyBody>) -> Reply {
+    let v: Value = a.near.view(b.wallet.as_str(), "m_keys").await.map_err(bad)?;
+    let p = v["pending"].as_array().and_then(|ps| ps.iter().find(|p| p["id"] == b.id).cloned()).ok_or_else(|| bad("no such pending change"))?;
+    if p["ready_at_ms"].as_u64().unwrap_or(u64::MAX) > now_ms() {
+        return Err(bad("still in its delay"));
+    }
+    a.limits.charge(&b.wallet).map_err(bad)?;
+    let out = a
+        .near
+        .call(b.wallet.as_str(), "m_apply_key_change")
+        .args(json!({ "id": b.id }))
+        .gas(Gas::from_tgas(30))
+        .send()
+        .wait_until::<Final>()
+        .await
+        .map_err(bad)?;
+    Ok(Json(summarize(&a, &out)))
 }
 
 /// What the page needs to show the result: success, failures, logs, and
@@ -350,20 +460,17 @@ async fn relay(State(a): State<Shared>, Json(b): Json<RelayBody>) -> Reply {
     if !marvii_near_core::verify_proof(&b.public_key, &msg_json, &b.proof).map_err(bad)? {
         return Err(bad("passkey signature does not verify"));
     }
+    // Signed by another of the wallet's passkeys (wallet v2): only if the
+    // wallet lists it, so a request that would fail costs no gas.
+    if let Some(k) = marvii_near_core::proof_key(&b.proof) {
+        on_wallet(&a, b.msg.signer_id.as_str(), &k).await?;
+    }
     a.limits.charge(b.msg.signer_id.as_str()).map_err(bad)?;
     let mut req = WalletRelayRequest::new(b.msg.clone(), b.proof);
     if !initialized(&a, b.msg.signer_id.as_str()).await.map_err(bad)? {
-        // The state the wallet was created with: the extension version whose
-        // state init gives this exact address.
-        let mut found = None;
-        for ext in &a.known_extensions {
-            let si = marvii_near_core::state_init(&a.code_hash, &b.public_key, ext).map_err(bad)?;
-            if si.derive_account_id().as_str() == b.msg.signer_id.as_str() {
-                found = Some(si);
-                break;
-            }
-        }
-        req = req.deterministic_state_init(found.ok_or_else(|| bad("not a Marvii wallet"))?);
+        // The state the wallet was created with: the wallet code and
+        // extension version whose state init gives this exact address.
+        req = req.deterministic_state_init(our_state_init(&a, &b.public_key, b.msg.signer_id.as_str()).map_err(bad)?);
     }
     let sent = a.near.relay_wallet_msg(req).await.map_err(bad)?;
     let out = sent.status(&a.near).wait_until::<Final>().await.map_err(bad)?;

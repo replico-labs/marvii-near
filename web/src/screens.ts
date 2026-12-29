@@ -737,7 +737,7 @@ ${(d.grants ?? []).map((g: any) => `
 <div style="width: 40px; height: 40px; border-radius: 12px; background: ${e(g.tint)}; color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${e(g.badge)}</div>
 <div style="flex: 1; min-width: 0">
 <a href="${e(g.href)}" style="font-size: 16px; font-weight: 600; color: var(--mv-ink)">${e(g.name)} ›</a>
-<div style="font-size: 13px; color: var(--mv-ink2)">${e(g.kind)} · used ${e(g.used)}</div>
+<div style="font-size: 13px; color: var(--mv-ink2)">${e(g.kind)}${g.used ? ` · used ${e(g.used)}` : ''}</div>
 </div>
 <a href="${e(g.revokeHref)}" ${g.revokeAttrHtml} style="font-size: 14px; font-weight: 600; color: var(--mv-warning)">Revoke</a>
 </div>

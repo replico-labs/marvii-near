@@ -8,14 +8,14 @@ Marvii reaches 25 networks in two ways: 15 passkey chains, where the user’s pa
 
 | Structure | Chains | Who owns the account | Where session rules live |
 | --- | --- | --- | --- |
-| Passkey chains | 9 EVM chains, NEAR, Solana, Sui, Stellar, TON, TRON, Canton | The passkey, verified on that chain | A policy or program on that chain |
+| Passkey chains | 10 EVM chains (Tempo added 24 December 2026), NEAR, Solana, Sui, Stellar, TON, TRON, Canton | The passkey, verified on that chain | A policy or program on that chain |
 | MCP chains | ICP, Algorand, Hedera, Cardano, XRPL, Bitcoin, Litecoin, Bitcoin Cash, Zcash, Dogecoin | The NEAR wallet (passkey) through Chain Signatures | The Marvii extension on NEAR, which decodes and checks each transaction before it is signed |
 
 Testnet comes first everywhere, so each venue below is marked for mainnet and for the testnet Marvii uses. Marks: **on-chain** = code checked at that address by this doc; **vendor** = listed in the vendor’s own package or docs; **reported** = named by news or TVL sites only; **built** = already in Marvii’s code.
 
 ## Passkey chains: EVM
 
-All nine EVM testnets already carry the full account stack, so every user gets one Kernel address on every chain. EntryPoint v0.7, Kernel v3.3, the passkey validator 0.0.3, the ECDSA signer and the CREATE2 deployer were found at the same addresses on all nine (on-chain, 20 December 2026). The P-256 precompile answers on eight; HyperEVM lacks it.
+All ten EVM testnets already carry the full account stack, so every user gets one Kernel address on every chain. EntryPoint v0.7, Kernel v3.3, the passkey validator 0.0.3, the ECDSA signer and the CREATE2 deployer were found at the same addresses on all ten (on-chain: the first nine on 20 December 2026, Tempo on 24 December 2026; Tempo's differences are in `docs/tempo.md`). The P-256 precompile answers on nine; HyperEVM lacks it.
 
 Session rules come from one policy contract with its venues built in, keyed by chain ID and address. Mainnet venues below are from vendor packages unless marked.
 
@@ -30,6 +30,7 @@ Session rules come from one policy contract with its venues built in, keyed by c
 | Avalanche (Fuji) | Yes | Aave V3, GMX V2, Seaport 1.6 | Aave V3, Uniswap V3/V4, GMX V2; Benqi, LFJ (reported) | None found |
 | Monad (Monad testnet) | Yes | Seaport 1.6 only | Uniswap V3/V4, Morpho; Aave V3, Euler, Curvance, Kuru (reported) | None found |
 | HyperEVM (HyperEVM testnet) | **No** | CoreWriter (Hyperliquid orders), Seaport 1.6 | Morpho; Felix, HyperLend, HyperSwap, Kinetiq (reported) | None found |
+| Tempo (Moderato) | Yes (`eth_call`) | Stablecoin DEX precompile, TIP-20 payments (`docs/tempo.md`) | Stablecoin DEX, Earn vaults (Morpho); Uniswap (partner, no address found) | None found |
 
 This table lists the main venues only; every protocol named is in the EVM list as given, below. Derive and Aevo (options and perps) are left out of it because each runs on its own rollup, not on these nine chains. Lighter is not one of these chains either: it is its own ZK rollup with an order book. An account here could only reach it through Lighter’s bridge contract on Ethereum; its orders are API-key-signed requests that no on-chain policy can check.
 

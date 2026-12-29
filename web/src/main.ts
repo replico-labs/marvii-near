@@ -10,6 +10,7 @@ import { recoverKeys } from './recover';
 import { RELAYER, account, formatNear, relayer, setRpc, view, type Config } from './near';
 import { hasHistory, history, type HistoryItem } from './history';
 import { DEMO, SCREENS, VIEWS } from './screens';
+import * as PU from './perm-ui';
 
 // EVM test chains shown on the dashboard. One address on all of them: the
 // MPC signer's derived_public_key for the wallet and path `evm`.
@@ -336,6 +337,9 @@ function capWords(asset: string, daily: string): string {
   const evmCoin = asset.match(/^evm:(\d+)$/);
   if (evmCoin) return `${esc(fmtUnits(BigInt(daily), 18))} ${esc(EVM_CHAINS.find((c) => c.id === Number(evmCoin[1]))?.sym ?? 'ETH')} on ${esc(chainName(Number(evmCoin[1])))}`;
   if (asset.startsWith('phoenix:')) return `${perpSize(asset.slice(8), daily)} traded on Phoenix perps`;
+  if (asset === 'synthetix:usd') return `$${esc(fmtUnits(BigInt(daily), 6, 2))} of Synthetix orders`;
+  if (asset === 'aster:usd') return `$${esc(fmtUnits(BigInt(daily), 6, 2))} of Aster orders`;
+  if (asset === 'opinion:sell') return `sell up to ${esc(fmtUnits(BigInt(daily), 18, 2))} Opinion shares, at any price`;
   if (asset === 'polymarket:sell') return `sell up to ${esc(fmtUnits(BigInt(daily), 6, 2))} Polymarket shares, at any price`;
   if (asset === 'nft:ton') return `${esc(daily)} NFT transfer${daily === '1' ? '' : 's'} on TON`;
   if (asset.startsWith('nft:')) return `${esc(daily)} NFT listing${daily === '1' ? '' : 's'} on ${esc(asset.slice(4).replace(/^evm:/, 'chain ').replace('solana', 'Solana'))}`;
@@ -353,25 +357,54 @@ const KNOWN_TOKENS: Record<string, [number, string]> = {
   'spl:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v': [6, 'USDC on Solana'],
   'jetton:kQAiQ2XK7BXePLwemeo-u4wNyjg-wxGeySmaFGEP7R2Mhf4m': [9, 'tsTON'],
 };
+/** Names for EVM contracts the page shows. The extension lists no EVM
+ *  venues any more (every EVM venue is the account's own rules, checked
+ *  on-chain); Opinion's contracts appear in its orders and Safe transactions. */
 const POOLS: Record<string, string> = {
-  '84532:0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27': 'Aave V3 pool',
-  '84532:0x94cc0aac535ccdb3c01d6787d6413c739ae12bc4': 'Uniswap V3 router',
-  // Polymarket's exchanges on Polygon (getCollateral() is USDC.e): the agent may sign orders there.
-  '137:0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e': 'Polymarket (orders)',
-  '137:0xc5d563a36ae78145c45a50134d48a1215220f80a': 'Polymarket neg-risk (orders)',
-  // Lido on Hoodi (docs.lido.fi/deployed-contracts/hoodi, checked on-chain).
-  '560048:0x3508a952176b3c15387c97be809eaffb1982176a': 'Lido stETH',
-  '560048:0x7e99ee3c66636de415d2d7c880938f2f40f94de4': 'Lido wstETH',
-  '560048:0xfe56573178f1bcdf53f01a6e9977670dcbbd9186': 'Lido withdrawal queue',
-  // Seaport 1.6 (information() reports "1.6" on Base Sepolia).
-  '84532:0x0000000000000068f116a894984e2db1123eb395': 'Seaport (OpenSea)',
+  // Opinion's exchange on BNB Chain (getCollateral() is USDT).
+  '56:0x5f45344126d6488025b0b84a3a8189f2487a7246': 'Opinion (orders)',
+  // Opinion's conditional tokens (the exchange's getCtf()).
+  '56:0xad1a38cec043e70e83a3ec30443db285ed10d774': 'Opinion shares',
 };
+/** BNB Chain mainnet (Opinion's chain), BNB Chain's own public endpoint. */
+const BNB_RPC = 'https://bsc-dataseed.bnbchain.org';
+/** Reads an Opinion Safe (Safe 1.3.0) and says whether `owner` alone
+ *  controls it: the only owner, threshold 1, no modules. Selectors from
+ *  `cast sig`: getOwners() 0xa0e67e2b, getThreshold() 0xe75235b8,
+ *  getModulesPaginated(address,uint256) 0xcc2f8452. */
+async function opinionSafeOk(safe: string, owner: string): Promise<string | null> {
+  const call = async (data: string) => {
+    const r = await fetch(BNB_RPC, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: safe, data }, 'latest'] }),
+      signal: AbortSignal.timeout(10000),
+    }).then((r) => r.json());
+    if (r.error || typeof r.result !== 'string' || r.result.length < 2 + 64) throw new Error('rpc');
+    return r.result.slice(2) as string;
+  };
+  const word = (h: string, i: number) => BigInt(`0x${h.slice(i * 64, i * 64 + 64) || '0'}`);
+  const addrAt = (h: string, i: number) => `0x${h.slice(i * 64 + 24, i * 64 + 64)}`.toLowerCase();
+  try {
+    const owners = await call('0xa0e67e2b');
+    const n = Number(word(owners, 1));
+    if (word(owners, 0) !== 32n || n !== 1 || addrAt(owners, 2) !== owner.toLowerCase()) return 'its owner is not your EVM address alone';
+    if (word(await call('0xe75235b8'), 0) !== 1n) return 'it needs more than one signature';
+    const mods = await call(`0xcc2f8452${'1'.padStart(64, '0')}${'a'.padStart(64, '0')}`);
+    if (word(mods, 0) !== 64n || word(mods, 2) !== 0n) return 'it has modules that could move its funds';
+    return null;
+  } catch {
+    return "it couldn't be read on BNB Chain (not a Safe, or the network didn't answer)";
+  }
+}
+/** USDT on BNB Chain: Opinion's collateral (opinion::USDT). */
+const OPINION_USDT_CAP = 'evm:56:0x55d398326f99059ff775485246999027b3197955';
 /** Venue functions by selector (keccak256 of the signature). The extension
  *  checks where each one's result goes (v5). */
 const FN_NAMES: Record<string, string> = {
   '0x617ba037': 'supply', '0x69328dec': 'withdraw', '0x573ade81': 'repay', '0xa415bcad': 'borrow', '0x04e45aaf': 'swap',
   '0xa1903eab': 'stake', '0xea598cb0': 'wrap', '0xde0e9a3e': 'unwrap', '0xd6681042': 'request withdrawal', '0x19aa6257': 'request withdrawal (wstETH)', '0xf8444436': 'claim withdrawal',
-  '0xfb0f3ee1': 'buy', '0x00000000': 'buy', '0xfd9f1e10': 'cancel listings', '0xa22cb465': 'approve NFTs for',
+  '0xfb0f3ee1': 'buy', '0x00000000': 'sign orders and approve USDT for', '0xfd9f1e10': 'cancel listings', '0xa22cb465': 'approve all tokens for',
   '0xa6dfcf86': 'cancel orders, and sign orders', '0xd0e30db0': 'deposit', '0x2e1a7d4d': 'withdraw', '0x0ba7d4a7': 'withdraw exact', '0x4e71d92d': 'claim', '0xd1058e59': 'claim all',
   '0x1249c58b': 'supply', '0xdb006a75': 'redeem', '0x852a12e3': 'redeem', '0xc5ebeaec': 'borrow', '0x0e752702': 'repay', '0xc2998238': 'use as collateral', '0x7ff36ab5': 'swap',
 };
@@ -379,13 +412,6 @@ const FN_NAMES: Record<string, string> = {
 const TRON_NAMES: Record<string, string> = {
   TZ8du1HkatTWDbS6FLZei4dQfjfpSm9mxp: 'sTRX (JustLend staked TRX)', TKM7w4qFmkXQLEF2MgrQroBYpd5TY7i1pq: 'JustLend jTRX', TJUCStq3WqfKqZLuZje5v7z6Ua6iBry1P6: 'JustLend', TYMjxCXfqLpMWW1QToP6hbcjpion7EE25p: 'SunSwap V2',
 };
-/** Venues the grant form offers by name. Aave V3 from bgd-labs/aave-address-book
- *  (checked on-chain); Uniswap V3 SwapRouter02 on Base Sepolia, whose
- *  factory() and WETH9() were checked on-chain. */
-const VENUES = [
-  { id: 'aave', name: 'Aave V3', what: 'supply, withdraw, repay', chain: 84532, to: '0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27', selectors: ['0x617ba037', '0x69328dec', '0x573ade81'] },
-  { id: 'uniswap', name: 'Uniswap V3', what: 'swap', chain: 84532, to: '0x94cc0aac535ccdb3c01d6787d6413c739ae12bc4', selectors: ['0x04e45aaf'] },
-];
 const fnName = (sel: string) => FN_NAMES[sel.toLowerCase()] ?? `function ${sel}`;
 const chainName = (id: number) => EVM_CHAINS.find((c) => c.id === id)?.name ?? ({ 560048: 'Hoodi' } as Record<number, string>)[id] ?? `chain ${id}`;
 function amount(chain: number, token: string, raw: string) {
@@ -657,6 +683,8 @@ async function main() {
   if (pk) {
     // The address comes from the extension the wallet was created with; it
     // keeps that address when the passkey moves it to a newer extension.
+    // Passkeys saved without their wallet predate the upgradable code, so
+    // they are on the fixed code hash.
     wallet = (pk as Passkey & { wallet?: string }).wallet ?? core.wallet_account_id(cfg.wallet_code_hash, pk.publicKey, cfg.extension);
     if (Date.now() - lastActive() > LOCK_MS) lock();
     busy('Opening your wallet…');
@@ -804,7 +832,8 @@ function start() {
       busy('Creating your passkey…');
       const p = await createPasskey(`Marvii ${new Date().toISOString().slice(0, 10)}`);
       pk = p;
-      wallet = core.wallet_account_id(cfg.wallet_code_hash, p.publicKey, cfg.extension);
+      // New wallets use the upgradable code (our Global Deployer instance).
+      wallet = core.wallet_account_id(cfg.wallet_code ?? cfg.wallet_code_hash, p.publicKey, cfg.extension);
       store.passkey = { ...p, wallet } as Passkey;
       busy('Activating your wallet: approve with your passkey once more…');
       // With a name, the same tap that activates the wallet registers it.
@@ -866,18 +895,34 @@ function signInPage(back: () => void) {
       const keys = await recoverKeys(a.authenticatorData, a.clientDataJSON, a.signature);
       const exts = [cfg.extension, ...(cfg.known_extensions ?? []).filter((x) => x !== cfg.extension)];
       let found: { publicKey: string; wallet: string } | null = null;
-      for (const publicKey of keys) {
-        for (const ext of exts) {
-          const id = core.wallet_account_id(cfg.wallet_code_hash, publicKey, ext);
-          if (await account(id)) {
-            found = { publicKey, wallet: id };
-            break;
+      const codes = cfg.wallet_codes ?? [cfg.wallet_code_hash];
+      search: for (const publicKey of keys) {
+        for (const code of codes) {
+          for (const ext of exts) {
+            const id = core.wallet_account_id(code, publicKey, ext);
+            if (await account(id)) {
+              found = { publicKey, wallet: id };
+              break search;
+            }
           }
         }
         if (found) break;
       }
+      // A backup passkey (wallet v2): its key doesn't give the wallet's
+      // address, so it names the wallet in its user handle. Trust that only
+      // if the wallet lists this key.
+      let key: string | undefined;
+      if (!found && a.walletHint) {
+        const v = await view<KeysView>(a.walletHint, 'm_keys', {}).catch(() => null);
+        const mine = keys.map((k) => core.compress_public_key(k)).find((k) => v?.keys.includes(k));
+        if (mine) {
+          const first = core.first_key_hex(await view<string>(a.walletHint, 'w_public_key', {}));
+          found = { publicKey: first, wallet: a.walletHint };
+          if (mine !== first) key = mine;
+        }
+      }
       if (!found) throw new Error('No Marvii wallet belongs to this passkey here. Check you picked the right one, or create a wallet.');
-      pk = { credentialId: a.credentialId, publicKey: found.publicKey };
+      pk = { credentialId: a.credentialId, publicKey: found.publicKey, ...(key ? { key } : {}) };
       wallet = found.wallet;
       store.passkey = { ...pk, wallet } as Passkey;
       touch();
@@ -901,12 +946,36 @@ const createdAt = () => BigInt(Math.floor(Date.now() / 1000) - 60);
 
 type Outcome = { tx_hash: string; ok: boolean; failures: unknown[]; logs: string[] };
 
+/** A proof made by a passkey the wallet added names that key (wallet v2);
+ *  the first passkey's proofs stay as they are. */
+const namedProof = (proof: string) => (pk?.key ? JSON.stringify({ ...JSON.parse(proof), key: pk.key }) : proof);
+
+type KeysView = { keys: string[]; first_removed: boolean; nonce: number; pending: { id: number; change: { type: 'add' | 'remove'; key: string }; ready_at_ms: number }[]; delay_ms: number };
+
+/** The wallet's passkeys, or null while it still runs v1 code (one passkey). */
+async function walletKeys(): Promise<KeysView | null> {
+  return view<KeysView>(wallet, 'm_keys', {}).catch(() => null);
+}
+
+/** Has the passkey sign a key change (wallet v2) and sends it through the relayer. */
+async function signKeyChange(action: unknown): Promise<Outcome> {
+  const v = await walletKeys();
+  if (!v) throw new Error('This wallet needs the wallet update first');
+  const msg = { chain_id: cfg.chain_id, signer_id: wallet, nonce: v.nonce, expires_at_ms: Date.now() + 10 * 60_000, action };
+  const a = await signChallenge(pk!, core.key_message_hash(JSON.stringify(msg)));
+  const proof = namedProof(core.make_proof(a.authenticatorData, a.clientDataJSON, a.signature));
+  return relayer<Outcome>('/wallet/keys', { public_key: pk!.publicKey, msg, proof });
+}
+
+/** This passkey's own key, compressed. */
+const myKey = () => pk?.key ?? core.compress_public_key(pk!.publicKey);
+
 /** Has the passkey sign this exact message and sends it through the relayer. */
 async function signAndRelay(msgJson: string, pendingId?: number): Promise<Outcome> {
   const msg = core.normalize_request(msgJson);
   const challenge = core.request_hash(msg);
   const a = await signChallenge(pk!, challenge);
-  const proof = core.make_proof(a.authenticatorData, a.clientDataJSON, a.signature);
+  const proof = namedProof(core.make_proof(a.authenticatorData, a.clientDataJSON, a.signature));
   if (!core.verify_proof(pk!.publicKey, msg, proof)) throw new Error('The passkey signature does not verify');
   // The same signed message can be sent again without another tap: if an
   // earlier attempt did land, the wallet refuses the repeat (same nonce).
@@ -1080,7 +1149,7 @@ ${lines([{ mark: 'P', t: 'Protean', s: "Marvii's own agent. Coming soon.", href:
       location.hash = link[0];
       connectFromLink().catch((err) => status(`That permission link can't be used: ${(err as Error).message ?? err}`, 'error'));
     };
-    document.getElementById('pn-hand')!.onclick = grantForm;
+    document.getElementById('pn-hand')!.onclick = () => (location.hash = '#/perm-hand');
   }
   const pr = document.getElementById('protean-screen');
   if (pr) {
@@ -1444,8 +1513,8 @@ function drawAccount() {
 <div style="flex: 1; min-width: 0"><div style="font-size: 18px; font-weight: 700; overflow-wrap: anywhere">${esc(name)}</div><div style="font-size: 13px; color: var(--mv-ink2); margin-top: 2px">${readonly ? 'Viewing only' : 'Owned by your passkey'} · NEAR ${net}</div></div>
 </section>
 ${UI.label('Security')}${UI.card(
-  UI.row('Passkeys', readonly ? '—' : '1 on this wallet', { href: '#/passkeys' }) +
-  UI.row('Recovery', 'Not yet', { href: '#/recovery', color: 'var(--mv-brass)' }) +
+  UI.row('Passkeys', readonly ? '—' : 'Manage', { href: '#/passkeys' }) +
+  UI.row('Recovery', 'Backup passkey', { href: '#/recovery', color: 'var(--mv-brass)' }) +
   UI.row('Lock after', `${LOCK_MS / 60000} minutes away`, { last: true }))}
 ${UI.label('Wallet')}${UI.card(
   UI.row('Your addresses', `${chainList.length} chains`, { href: '#/bychain' }) +
@@ -1474,13 +1543,14 @@ ${UI.label('On your wallet now')}
 <div style="flex: 1; min-width: 0"><div style="font-size: 16px; font-weight: 600">Your passkey</div><div style="font-size: 13px; color: var(--mv-ink2); overflow-wrap: anywhere">${readonly ? 'Not shown in a read-only view' : `Saved for ${esc(RP_ID)} · ID …${esc((pk?.credentialId ?? '').slice(-6))}`}</div></div>
 ${readonly ? '' : '<span style="font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(60,201,138,0.16); color: var(--mv-success); font-weight: 600">In use</span>'}
 </section>
-${UI.notice('One passkey per wallet for now', `A second passkey comes with the next wallet version. Your passkey already syncs: in iCloud Keychain, Google Password Manager or 1Password it’s on your other devices too. To use it there, open ${esc(RP_ID)} and choose “I already have one”.`)}`;
+<div id="keys-v2">${skeleton()}</div>`;
+    if (!readonly) drawKeys();
   }
   const rec = document.getElementById('recovery-screen');
   if (rec) {
     rec.innerHTML = `${UI.head('Recovery', '#/settings')}
 <p style="margin: 16px 0 0; font-size: 15px; color: var(--mv-ink2); line-height: 1.45">If you lose every passkey, people you trust will be able to let you in again, after a waiting period you can cancel.</p>
-${UI.notice('Not available yet', 'Guardian recovery comes with the next wallet version. Until then, your backup is your password manager: keep your passkey in iCloud Keychain, Google Password Manager or 1Password so it survives losing this phone.')}`;
+${UI.notice('A backup passkey first', `Add a second passkey on another device or a security key (Account › Passkeys). If you lose this one, the backup can sign in and remove it. Guardian recovery comes later. Your passkey also syncs through iCloud Keychain, Google Password Manager or 1Password.`)}`;
   }
   const up = document.getElementById('update-screen');
   if (up) {
@@ -1488,7 +1558,7 @@ ${UI.notice('Not available yet', 'Guardian recovery comes with the next wallet v
     up.innerHTML = `${UI.head('Update Marvii', '#/settings')}
 <div style="width: 76px; height: 76px; margin: 36px auto 0; border-radius: 50%; background: ${ready ? 'rgba(149,142,255,0.16)' : 'rgba(60,201,138,0.16)'}; color: ${ready ? 'var(--mv-iris)' : 'var(--mv-success)'}; font-size: 36px; font-weight: 700; display: flex; align-items: center; justify-content: center">${ready ? '↑' : '✓'}</div>
 <h2 style="margin: 18px 0 0; text-align: center; font-size: 24px; font-weight: 700">${ready ? 'A new version is ready' : 'You’re up to date'}</h2>
-<p style="margin: 6px 20px 0; text-align: center; font-size: 15px; color: var(--mv-ink2)">${ready ? 'It gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. Your address and funds stay exactly the same.' : 'This page tells you when a new version is ready.'}</p>
+<p style="margin: 6px 20px 0; text-align: center; font-size: 15px; color: var(--mv-ink2)">${ready ? 'It gives agents more venues (Hyperliquid, Solana, TON and others) within limits you set. Your address and funds stay exactly the same.' : 'This page tells you when a new version is ready.'}</p>
 ${UI.label(ready ? 'What changes' : 'Your version')}${UI.card(
   (ready ? UI.row('Now', esc(updateFrom.join(', ')), { mono: true }) + UI.row('After', esc(cfg.extension), { mono: true }) + UI.row('Your agents', 'Add them again after', { last: true })
          : UI.row('Extension', esc(short(cfg.extension)), { mono: true, last: true })))}
@@ -1496,6 +1566,58 @@ ${ready && !readonly ? `<div style="margin-top: 20px">${UI.button('Update with p
     const go = document.getElementById('update-go');
     if (go) go.onclick = () => document.getElementById('move')?.click();
   }
+}
+
+/** The Passkeys page's live part: the wallet's keys and pending changes. */
+async function drawKeys() {
+  const el = document.getElementById('keys-v2');
+  if (!el) return;
+  const v = await walletKeys();
+  if (!v) {
+    el.innerHTML = UI.notice('One passkey on this wallet', `A second passkey needs the wallet update, which your wallet gets automatically when it ships. Your passkey already syncs: in iCloud Keychain, Google Password Manager or 1Password it’s on your other devices too. To use it there, open ${esc(RP_ID)} and choose “I already have one”.`);
+    return;
+  }
+  const mine = myKey();
+  const first = v.first_removed ? null : v.keys[0];
+  const days = (ms: number) => (ms >= 86_400_000 ? `${Math.round(ms / 86_400_000)} days` : `${Math.round(ms / 60_000)} minutes`);
+  const keyRow = (k: string, last: boolean) => `<div style="display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: ${last ? '0' : '1px solid var(--mv-line)'}">
+<div style="flex: 1; min-width: 0"><div style="font-size: 15px; font-weight: 600">${k === first ? 'First passkey' : 'Added passkey'}${k === mine ? ' · this one' : ''}</div><div class="mono small" style="color: var(--mv-ink2)">${esc(short(k))}</div></div>
+${v.keys.length > 1 ? `<button type="button" class="secondary small-btn" data-remove-key="${esc(k)}">Remove</button>` : ''}</div>`;
+  const pend = v.pending.map((p) => {
+    const ready = Date.now() >= p.ready_at_ms;
+    return `<div style="display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--mv-line)">
+<div style="flex: 1; min-width: 0"><div style="font-size: 15px; font-weight: 600">${p.change.type === 'add' ? 'Add' : 'Remove'} ${esc(short(p.change.key))}</div><div class="small" style="color: var(--mv-ink2)">${ready ? 'Ready' : `Ready ${esc(new Date(p.ready_at_ms).toLocaleString())}`}</div></div>
+${ready ? `<button type="button" class="secondary small-btn" data-apply-key="${p.id}">Apply</button>` : ''}<button type="button" class="secondary small-btn" data-cancel-key="${p.id}">Cancel</button></div>`;
+  }).join('');
+  el.innerHTML = `${UI.label('Passkeys')}${UI.card(v.keys.map((k, i) => keyRow(k, i === v.keys.length - 1)).join(''))}
+${v.pending.length ? `${UI.label('Waiting')}${UI.card(pend)}${UI.notice('Didn’t start this?', 'Cancel it. A change waits so that you can: nobody can add or remove a passkey without you having time to see it.')}` : ''}
+<div style="margin-top: 20px">${UI.button('Add a backup passkey', 'add-key')}</div>
+<p class="small" style="color: var(--mv-ink2); margin: 10px 4px 0">Each change waits ${esc(days(v.delay_ms))}; any of your passkeys can cancel it until then. A backup passkey can sign in on its own and remove a lost one.</p>
+<div class="status" id="keys-status"></div>`;
+  const status = (t: string) => ((document.getElementById('keys-status') as HTMLElement).textContent = t);
+  const run = async (what: string, f: () => Promise<Outcome>) => {
+    try {
+      status(what);
+      const out = await f();
+      status(out.ok ? 'Done.' : `Refused: ${JSON.stringify(out.failures)}`);
+    } catch (e) {
+      status(String((e as Error).message ?? e));
+    }
+    drawKeys();
+  };
+  (document.getElementById('add-key') as HTMLButtonElement).onclick = () =>
+    run('Create the backup passkey, then approve with this one…', async () => {
+      const p = await createPasskey(`Marvii backup ${new Date().toISOString().slice(0, 10)}`, new TextEncoder().encode(wallet));
+      return signKeyChange({ type: 'propose', change: { type: 'add', key: core.compress_public_key(p.publicKey) } });
+    });
+  el.querySelectorAll<HTMLButtonElement>('[data-remove-key]').forEach((b) => (b.onclick = () => {
+    if (!window.confirm('Remove this passkey? After the wait it can no longer sign for this wallet.')) return;
+    run('Approve with your passkey…', () => signKeyChange({ type: 'propose', change: { type: 'remove', key: b.dataset.removeKey } }));
+  }));
+  el.querySelectorAll<HTMLButtonElement>('[data-cancel-key]').forEach((b) => (b.onclick = () =>
+    run('Approve with your passkey…', () => signKeyChange({ type: 'cancel', id: Number(b.dataset.cancelKey) }))));
+  el.querySelectorAll<HTMLButtonElement>('[data-apply-key]').forEach((b) => (b.onclick = () =>
+    run('Applying…', () => relayer<Outcome>('/wallet/keys/apply', { wallet, id: Number(b.dataset.applyKey) }))));
 }
 
 /** A piece of a board, drawn with the board's own markup: the last element
@@ -2210,7 +2332,7 @@ async function knownEvmTokens(chainId: number, addr: string, held: Held[]): Prom
 
 // ---- Views: Assets (home, a page per chain), Swap, Permissions, Protean, Search ----
 
-const VIEW_TITLES: Record<string, string> = { home: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Permissions', agent: 'Agent', protean: 'Protean', 'protean-models': 'Models', 'protean-files': 'Playbooks', 'protean-file': 'Playbook', search: 'Search', activity: 'Activity', bychain: 'By chain' };
+const VIEW_TITLES: Record<string, string> = { home: 'Assets', swap: 'Swap', topup: 'Top up', agents: 'Permissions', agent: 'Agent', protean: 'Protean', 'protean-models': 'Models', 'protean-files': 'Playbooks', 'protean-file': 'Playbook', search: 'Search', activity: 'Activity', bychain: 'By chain', 'perm-hand': 'New permission' };
 /** Old and alternative routes that land on a view under another name. */
 const VIEW_ALIASES: Record<string, string> = { assets: 'home', permissions: 'agents' };
 
@@ -2235,6 +2357,8 @@ function route() {
     if (v?.dataset.view === 'bychain') drawByChain();
     if (v?.dataset.view === 'receive') drawReceive();
     if (v?.dataset.view === 'hyperliquid') drawHl();
+    if (v?.dataset.view === 'perm-hand') drawHand();
+    if (v?.dataset.view === 'agents') refreshEvmCards();
     if (['settings', 'passkeys', 'recovery', 'update'].includes(v?.dataset.view ?? '')) drawAccount();
     if (v?.dataset.view === 'requests') drawInbox();
     if (v?.dataset.view === 'perm-review') drawReview();
@@ -3318,7 +3442,7 @@ async function dashboard() {
       <a class="card alert" id="pending-alert" href="#/requests" hidden><b>Waiting for you</b><span class="small" id="pending-alert-text"></span></a>
       <section class="card" id="move-card" hidden>
         <h2>Update available</h2>
-        <p class="small">A newer Marvii extension gives agents more venues (Uniswap, Aave, Hyperliquid) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
+        <p class="small">A newer Marvii extension gives agents more venues (Hyperliquid, Solana, TON and others) within limits you set. One tap moves your account to it; the address and funds stay the same. Agents added before need adding again.</p>
         <div class="row end"><button class="primary" id="move">Update with passkey</button></div>
       </section>
     </div>
@@ -3326,6 +3450,7 @@ async function dashboard() {
     <section class="view screen" data-view="receive" id="receive-screen"></section>
     <section class="view screen" data-view="hyperliquid" id="hl-screen"></section>
     <section class="view screen" data-view="settings" id="settings-screen"></section>
+    <section class="view screen" data-view="perm-hand" id="perm-hand-screen"></section>
     <section class="view screen" data-view="passkeys" id="passkeys-screen"></section>
     <section class="view screen" data-view="recovery" id="recovery-screen"></section>
     <section class="view screen" data-view="update" id="update-screen"></section>
@@ -3369,7 +3494,7 @@ async function dashboard() {
   renderAssets();
   drawPerms();
   renderProtocols([]);
-  document.getElementById('add')!.onclick = grantForm;
+  document.getElementById('add')!.onclick = () => (location.hash = '#/perm-hand');
   connectFromLink().catch((e) => status(`That permission link can't be used: ${(e as Error).message ?? e}`, 'error'));
   swapCard();
   topupCard();
@@ -3668,6 +3793,34 @@ function grantCard([k, s]: [string, Session], only?: string, caps?: string[]) {
   };
 }
 
+/** Agents on EVM chains (smart-ui.ts), as Permissions cards; filled in after the chains answer. */
+let evmCardList: (Record<string, unknown> & { live: boolean })[] = [];
+let evmCardsSeen = '';
+function refreshEvmCards() {
+  const ctx = evmCtx();
+  // Only load the EVM side (it brings viem) when this browser granted an EVM agent.
+  if (!ctx || (localStorage.getItem(`marvii.smart.sessions.${wallet}`) ?? '[]') === '[]') return;
+  import('./smart-ui')
+    .then((m) => m.evmCards(ctx))
+    .then((cards) => {
+      const seen = JSON.stringify(cards);
+      if (seen === evmCardsSeen) return;
+      evmCardsSeen = seen;
+      evmCardList = cards;
+      drawPerms();
+    })
+    .catch(() => {});
+}
+function evmRevokeButtons(root: ParentNode) {
+  const ctx = evmCtx();
+  root.querySelectorAll<HTMLElement>('[data-evm-revoke]').forEach((b) => {
+    b.onclick = (e) => {
+      e.preventDefault();
+      if (ctx) import('./smart-ui').then((m) => m.revokeEvm(ctx, b.dataset.evmRevoke!)).then(refreshEvmCards).catch(() => {});
+    };
+  });
+}
+
 /** Permissions (the Permissions board): requests waiting, then each agent. */
 function drawPerms() {
   const box = document.getElementById('perm-screen');
@@ -3675,6 +3828,8 @@ function drawPerms() {
   const now = Date.now();
   const live = sessionRows.filter(([, s]) => isLive(s, now));
   const old = sessionRows.filter(([, s]) => !isLive(s, now));
+  const evmLive = evmCardList.filter((c) => c.live);
+  const evmOld = evmCardList.filter((c) => !c.live);
   const waits = pendingItems.map((p) => {
     let words: string;
     try {
@@ -3686,12 +3841,12 @@ function drawPerms() {
   });
   const empty = (t: string) => `<p style="margin: 0 4px; color: var(--mv-ink2); font-size: 14px">${t}</p>`;
   box.innerHTML = SCREENS.Permissions({
-    newHref: '#/perm-new', waits, grants: live.map((r) => grantCard(r)),
-    emptyHtml: live.length ? '' : !sessionsLoaded ? skeleton() : sessionRows.length ? empty('No active agents.') : boardPart('EmptyAgents', 'section', 'No agents yet') + boardPart('EmptyAgents', 'section', 'Connect an app'),
+    newHref: '#/perm-new', waits, grants: [...live.map((r) => grantCard(r)), ...evmLive],
+    emptyHtml: live.length || evmLive.length ? '' : !sessionsLoaded ? skeleton() : sessionRows.length ? empty('No active agents.') : boardPart('EmptyAgents', 'section', 'No agents yet') + boardPart('EmptyAgents', 'section', 'Connect an app'),
   });
-  if (old.length) {
+  if (old.length || evmOld.length) {
     const t = document.createElement('div');
-    t.innerHTML = SCREENS.Permissions({ newHref: '', waits: [], grants: old.map((r) => grantCard(r)), emptyHtml: '' });
+    t.innerHTML = SCREENS.Permissions({ newHref: '', waits: [], grants: [...old.map((r) => grantCard(r)), ...evmOld], emptyHtml: '' });
     const label = t.querySelector('#grants-label')!;
     label.textContent = 'Ended';
     label.removeAttribute('id');
@@ -3700,6 +3855,7 @@ function drawPerms() {
     box.append(label, list);
   }
   revokeButtons(box);
+  evmRevokeButtons(box);
   box.querySelectorAll<HTMLElement>('[data-approve]').forEach((b) => {
     b.onclick = (e) => {
       e.preventDefault();
@@ -3718,7 +3874,15 @@ function drawPerms() {
 function renderAgent() {
   const el = document.getElementById('agent-detail');
   if (!el) return;
-  const k = new URLSearchParams(location.hash.split('?')[1] ?? '').get('k') ?? '';
+  const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const evm = q.get('evm');
+  if (evm) {
+    const ctx = evmCtx();
+    if (ctx) import('./smart-ui').then((m) => m.drawEvmAgent(ctx, el, evm)).catch(() => {});
+    else el.innerHTML = `${navHead('#/agents', 'Agent')}<p class="muted">Sign in with your passkey to see this agent.</p>`;
+    return;
+  }
+  const k = q.get('k') ?? '';
   const row = sessionRows.find(([x]) => x === k);
   if (!row) {
     el.innerHTML = `${navHead('#/agents', 'Agent')}<p class="muted">${sessionsLoaded ? 'No agent with that key.' : 'Loading…'}</p>`;
@@ -3758,61 +3922,86 @@ function renderAgent() {
     .catch(() => {});
 }
 
-function grantForm() {
-  const m = document.getElementById('modal')!;
-  m.innerHTML = `
-    <div class="backdrop"><form class="card sheet" id="grant">
-      <h2>Add an agent or app</h2>
-      <label>Name <input name="label" required value="Trading agent" maxlength="64"></label>
-      <label>Key ID <input name="key_id" required value="agent-1" maxlength="64" pattern="[A-Za-z0-9_.\\-]+"></label>
-      <label>Agent public key (ed25519, 64 hex characters) <input name="public_key" required pattern="[0-9a-fA-F]{64}" class="mono"></label>
-      <p class="small muted">The key must live in Marvii's OutLayer module (TEE). Give the NEAR transaction of the OutLayer run that made it (<span class="mono">signer.keyProof</span> in the SDK); this page checks it on NEAR.</p>
-      <div class="grid2">
-        <label>Key's OutLayer run (tx hash) <input name="proof_tx" required class="mono" pattern="[1-9A-HJ-NP-Za-km-z]{43,44}"></label>
-        <label>Run by (NEAR account) <input name="proof_sender" required class="mono"></label>
-      </div>
-      <div class="grid2">
-        <label>Lasts (days) <input name="days" type="number" min="1" max="90" value="7"></label>
-        <label>Stops if unused for (days) <input name="idle" type="number" min="1" max="90" value="3"></label>
-      </div>
-      <fieldset><legend>Venues on Base Sepolia</legend>
-        ${VENUES.map((v) => `<label class="row check"><input type="checkbox" name="venue" value="${v.id}" style="width:auto"${v.id === 'aave' ? ' checked' : ''}> <span><b>${esc(v.name)}</b> <span class="muted small">${esc(v.what)}</span></span></label>`).join('')}
-        <p class="small muted">Whatever these return (deposits, withdrawals, swap output) always goes to your own account; the extension refuses anything else.</p>
-      </fieldset>
-      <fieldset><legend>Another contract (optional)</legend>
-        <div class="grid2">
-          <label>Chain ID <input name="chain_id" type="number" value="84532"></label>
-          <label>Function selector <input name="selector" placeholder="0x617ba037" pattern="0x[0-9a-fA-F]{8}" class="mono"></label>
-        </div>
-        <label>Contract <input name="to" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" class="mono"></label>
-      </fieldset>
-      <fieldset><legend>Daily cap</legend>
-        <label>Token contract on that chain (empty for the native coin) <input name="token" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}" class="mono"></label>
-        <label>Most per day, in the token's smallest unit <input name="daily" required pattern="[0-9]+" value="50000000"></label>
-      </fieldset>
-      <fieldset><legend>Hyperliquid (testnet perps)</legend>
-        <label class="row"><input type="checkbox" name="hl" style="width:auto"> Let it trade on Hyperliquid, signed by your account</label>
-        <div class="grid2">
-          <label>Market <select name="hl_asset">${Object.entries(HL_MARKETS).map(([a, n]) => `<option value="${a}"${n === 'ETH' ? ' selected' : ''}>${n} perps</option>`).join('')}</select></label>
-          <label>Most leverage <input name="hl_lev" type="number" min="1" max="50" value="5"></label>
-        </div>
-        <label>Most order value per day (USD) <input name="hl_daily" inputmode="decimal" value="100"></label>
-      </fieldset>
-      <fieldset><legend>Payments on Bitcoin-style chains</legend>
-        <div class="grid2">
-          <label>Chain <select name="pay_chain"><option value="">None</option>${Object.entries(PAY_NAMES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
-          <label>Most per day, fees included <input name="pay_daily" inputmode="decimal" placeholder="0.001"></label>
-        </div>
-        <label>Who it may pay (addresses, comma-separated) <input name="pay_to" class="mono" placeholder="tb1q…"></label>
-        <p class="small muted">Change always comes back to your account. Dogecoin isn't offered: its signatures don't cover amounts, so fees couldn't be capped.</p>
-      </fieldset>
-      <label class="row"><input type="checkbox" name="queue" style="width:auto"> Let it propose new recipients and contracts; they wait <span id="delay">the delay</span> and you can cancel</label>
-      <p class="muted small">Otherwise the extension refuses anything else: other contracts, other functions, other recipients, or more than the cap.</p>
-      <div class="row end"><button type="button" class="secondary" id="cancel">Cancel</button><button class="primary">Review</button></div>
-    </form></div>`;
-  document.getElementById('cancel')!.onclick = () => (m.innerHTML = '');
+/** Where the agent being added by hand acts: Hyperliquid and payments (the
+ *  extension's grant), or one EVM chain (the account's on-chain rules). */
+let handPlace: 'near' | number = 'near';
+
+/** The page's helpers the EVM side needs, or null when no passkey is signed in. */
+function evmCtx() {
+  if (!pk) return null;
+  return {
+    wallet, pk, relayer: RELAYER, esc, tint: nameTint, status, busy, success, grantView, confirmGrant,
+    sign: (c: string) => signChallenge(pk!, c),
+  };
+}
+
+/** New permission, added by hand (the PermNew board): for agents built with the SDK, or tests. */
+function drawHand() {
+  const box = document.getElementById('perm-hand-screen');
+  if (!box) return;
+  const places = [{ label: 'Hyperliquid and payments', on: handPlace === 'near', attr: 'data-place="near"' }, ...PU.EVM_CHAINS.map((c) => ({ label: esc(c.name), on: handPlace === c.id, attr: `data-place="${c.id}"` }))];
+  box.innerHTML = `${UI.head('New permission', '#/perm-new')}
+${PU.lead('Give an agent limited access by its key. Every rule here is checked on-chain, and you can revoke it any time.')}
+${PU.chips(places)}
+<div id="hand-body"></div>
+<div class="status page-status" style="text-align: center; margin: 10px 0 28px"></div>`;
+  box.querySelectorAll<HTMLElement>('[data-place]').forEach((b) => {
+    b.onclick = () => {
+      handPlace = b.dataset.place === 'near' ? 'near' : Number(b.dataset.place);
+      drawHand();
+    };
+  });
+  const body = document.getElementById('hand-body')!;
+  if (handPlace !== 'near') {
+    const ctx = evmCtx();
+    if (!ctx) {
+      body.innerHTML = PU.note('Sign in with your passkey to add an agent.', false);
+      return;
+    }
+    const place = handPlace;
+    import('./smart-ui').then((m) => m.drawEvmNew(ctx, body, place)).catch((e) => status(String(e?.message ?? e), 'error'));
+    return;
+  }
+  const more = (id: string, inner: string) => `<div class="mv-more" data-more="${id}" hidden style="padding: 0 0 6px 34px">${inner}</div>`;
+  body.innerHTML = `<form id="grant">
+${PU.label('Who')}${PU.card(
+    PU.field('label', 'Name', { value: 'Trading agent', required: true, max: 64 }) +
+      PU.field('key_id', 'Key ID', { value: 'agent-1', required: true, max: 64, pattern: '[A-Za-z0-9_.\\-]+' }) +
+      PU.field('public_key', "Agent's key (ed25519, 64 hex characters)", { required: true, mono: true, pattern: '[0-9a-fA-F]{64}', last: true }),
+  )}
+${PU.label('Proof the key is in Marvii’s enclave')}${PU.card(
+    PU.field('proof_tx', 'The OutLayer run that made it (NEAR transaction)', { required: true, mono: true, pattern: '[1-9A-HJ-NP-Za-km-z]{43,44}' }) +
+      PU.field('proof_sender', 'Run by (NEAR account)', { required: true, mono: true, last: true }),
+  )}
+${PU.note('<span class="mono">signer.keyProof</span> in the SDK. This page checks the run on NEAR before you grant.', false)}
+${PU.label('Where it can act')}${PU.card(
+    PU.tick('hl', 'on', 'Hyperliquid', 'Perps, signed by your account') +
+      more('hl', PU.limit('', 'Market', { select: PU.pillSelect('hl_asset', Object.entries(HL_MARKETS).map(([a, n]) => [a, `${n} perps`]), Object.entries(HL_MARKETS).find(([, n]) => n === 'ETH')?.[0]) }) + PU.limit('hl_lev', 'Leverage up to', { value: '5', mode: 'numeric', unit: 'x' }) + PU.limit('hl_daily', 'Orders a day', { value: '100', unit: 'USD', last: true })) +
+      PU.tick('evm', 'on', 'Payments on an EVM chain', 'Only to the addresses you list') +
+      more('evm', PU.limit('', 'Chain', { select: PU.pillSelect('chain_id', PU.EVM_CHAINS.map((c) => [String(c.id), c.name]), '84532') }) + PU.field('evm_to', 'Who it may pay (comma-separated)', { mono: true, placeholder: '0x…' }) + PU.field('token', 'Token contract (empty for the native coin)', { mono: true, placeholder: '0x…', pattern: '0x[0-9a-fA-F]{40}' }) + PU.limit('daily', 'A day, in the smallest unit', { value: '50000000', mode: 'numeric', pattern: '[0-9]+', last: true })) +
+      PU.tick('pay', 'on', 'Payments on Bitcoin-style chains', 'Change always comes back to you', { last: true }) +
+      more('pay', PU.limit('', 'Chain', { select: PU.pillSelect('pay_chain', Object.entries(PAY_NAMES)) }) + PU.limit('pay_daily', 'A day, fees included', { placeholder: '0.001' }) + PU.field('pay_to', 'Who it may pay (comma-separated)', { mono: true, placeholder: 'tb1q…', last: true })),
+  )}
+${PU.label('Limits, checked on-chain')}${PU.card(
+    PU.limit('days', 'Ends after', { value: '7', mode: 'numeric', unit: 'days' }) +
+      PU.limit('idle', 'Ends if unused for', { value: '3', mode: 'numeric', unit: 'days' }) +
+      PU.tick('queue', 'on', 'New recipients wait', '<span id="delay">After a delay</span>, and you can cancel them', { last: true }),
+    '4px 16px',
+  )}
+${PU.note('Anything else is refused: other contracts, other recipients, or more than a limit.', false)}
+${PU.primary('Review', 'hand-review')}
+${PU.note(PU.NEVER)}
+</form>`;
+  body.querySelectorAll<HTMLInputElement>('input[name=hl], input[name=evm], input[name=pay]').forEach((t) => {
+    t.onchange = () => {
+      const m = body.querySelector<HTMLElement>(`[data-more="${t.name}"]`)!;
+      m.hidden = !t.checked;
+      m.querySelectorAll<HTMLInputElement>('input[pattern], input[name=daily]').forEach((i) => (i.disabled = !t.checked));
+    };
+    t.dispatchEvent(new Event('change'));
+  });
   view<number>(cfg.extension, 'queue_delay_ms', {})
-    .then((ms) => (document.getElementById('delay')!.textContent = ms >= 3_600_000 ? `${ms / 3_600_000} hours` : `${ms / 60_000} minutes`))
+    .then((ms) => (document.getElementById('delay')!.textContent = `They wait ${ms >= 3_600_000 ? `${ms / 3_600_000} hours` : `${ms / 60_000} minutes`}`))
     .catch(() => {});
   (document.getElementById('grant') as HTMLFormElement).onsubmit = async (ev) => {
     ev.preventDefault();
@@ -3834,23 +4023,24 @@ function grantForm() {
       expires_at_ms: now + Number(g('days')) * 86_400_000,
       inactivity_ms: Number(g('idle')) * 86_400_000,
       near_venues: [],
-      evm_venues: [
-        ...VENUES.filter((v) => f.getAll('venue').includes(v.id)).flatMap((v) => v.selectors.map((selector) => ({ chain_id: v.chain, to: v.to, selector }))),
-        ...(g('to') && g('selector') ? [{ chain_id: chain, to: g('to').toLowerCase(), selector: g('selector').toLowerCase() }] : []),
-      ],
+      evm_venues: [],
       near_recipients: [],
-      evm_recipients: [],
-      caps: [{ asset: g('token') ? `evm:${chain}:${g('token').toLowerCase()}` : `evm:${chain}`, daily: g('daily') }],
+      evm_recipients: [] as string[],
+      caps: [] as { asset: string; daily: string }[],
       queue_new_targets: f.get('queue') === 'on',
       hl_markets: [] as { asset: number; max_leverage: number }[],
-      // The account's own EVM address: venue results must go here.
+      // The account's own EVM address (the owner of its Opinion Safe).
       evm_self: evmAddr ? evmAddr.toLowerCase() : undefined,
     };
-    const payChain = g('pay_chain');
+    if (f.get('evm') === 'on') {
+      grant.evm_recipients = g('evm_to').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((a) => `${chain}:${a}`);
+      grant.caps.push({ asset: g('token') ? `evm:${chain}:${g('token').toLowerCase()}` : `evm:${chain}`, daily: g('daily') || '0' });
+    }
+    const payChain = f.get('pay') === 'on' ? g('pay_chain') : '';
     if (payChain) {
       const own = utxoAccounts[payChain]?.address ?? legacyAccounts[payChain]?.address;
       if (!own) {
-        alert('Your address on that chain is still loading. Try again in a moment.');
+        status('Your address on that chain is still loading. Try again in a moment.', 'error');
         return;
       }
       const recipients = g('pay_to').split(',').map((x) => x.trim()).filter(Boolean).map((a) => core.utxo_script(payChain, a));
@@ -3913,28 +4103,14 @@ function utxoAddr(chain: string, script: string): string {
 // these pages are for seeing and revoking. ----
 
 type Protocol = { id: string; name: string; chain: string; about: string; access: (g: any) => string[]; caps?: (asset: string, g: any) => boolean };
-/** The chains a protocol's EVM venues are on, matched by name prefix. */
-const evmChainsOf = (g: any, prefix: string) => new Set((g.evm_venues ?? []).filter((v: any) => (POOLS[`${v.chain_id}:${v.to}`] ?? '').startsWith(prefix)).map((v: any) => String(v.chain_id)));
-/** Caps on the coin and tokens of the chains where the protocol's EVM venues are, and borrowing there. */
-const evmCaps = (prefix: string) => (a: string, g: any) => {
-  const [kind, chain] = a.split(':');
-  const chains = evmChainsOf(g, prefix);
-  return (kind === 'evm' && chains.has(chain)) || (a.startsWith('borrow:evm:') && chains.has(a.split(':')[2]));
-};
 const capsByPrefix = (...prefixes: string[]) => (a: string) => prefixes.some((p) => (p.endsWith(':') ? a.startsWith(p) : a === p));
-const evmAt = (g: any, prefix: string) =>
-  (g.evm_venues ?? []).filter((v: any) => (POOLS[`${v.chain_id}:${v.to}`] ?? '').startsWith(prefix)).map((v: any) => `${esc(fnName(v.selector))} on ${named(v.chain_id, v.to)}, ${esc(chainName(v.chain_id))}`);
 const solAt = (g: any, ...programs: string[]) =>
   (g.sol?.venues ?? []).filter((v: any) => programs.includes(v.program)).map((v: any) => `${esc(SOL_PROGRAMS[v.program] ?? short(v.program))}${v.scope === v.program ? '' : ` (${esc(short(v.scope))})`}`);
 const nearAt = (g: any, test: (v: any) => boolean) => (g.near_venues ?? []).filter(test).map((v: any) => `${esc(v.method)} on ${esc(v.receiver_id)}`);
 const tronAt = (g: any, prefix: string) =>
   (g.tron?.venues ?? []).filter((v: any) => (TRON_NAMES[v.contract] ?? '').startsWith(prefix)).map((v: any) => `${esc(fnName(v.selector))} on ${esc(TRON_NAMES[v.contract])}`);
 const PROTOCOLS: Protocol[] = [
-  { id: 'aave', name: 'Aave V3', chain: 'EVM', about: 'Lending. Supply, withdraw, repay and borrow; what comes back always goes to your account.', access: (g) => evmAt(g, 'Aave'), caps: evmCaps('Aave') },
-  { id: 'uniswap', name: 'Uniswap V3', chain: 'EVM', about: 'Token swaps; the output always goes to your account.', access: (g) => evmAt(g, 'Uniswap'), caps: evmCaps('Uniswap') },
-  { id: 'lido', name: 'Lido', chain: 'EVM', about: 'Stake ETH for stETH, wrap and unwrap wstETH, and withdraw back to ETH through the withdrawal queue.', access: (g) => evmAt(g, 'Lido'), caps: evmCaps('Lido') },
-  { id: 'seaport', name: 'Seaport (OpenSea)', chain: 'EVM', about: 'List your NFTs for sale, never below the price floor you set, paid to you.', access: (g) => [...evmAt(g, 'Seaport'), ...(g.evm_nft_floor && g.evm_nft_floor !== '0' ? [`listings from ${esc(fmtUnits(BigInt(g.evm_nft_floor), 18))} in the chain's coin`] : [])], caps: (a, g) => a.startsWith('nft:evm:') || evmCaps('Seaport')(a, g) },
-  { id: 'polymarket', name: 'Polymarket', chain: 'EVM', about: 'Prediction-market orders on Polygon, signed by your account: buys paid in USDC.e, sells within a daily limit.', access: (g) => evmAt(g, 'Polymarket'), caps: (a, g) => a === 'polymarket:sell' || evmCaps('Polymarket')(a, g) },
+  { id: 'opinion', name: 'Opinion', chain: 'EVM', about: 'Prediction-market orders on BNB Chain from your Opinion trading wallet (a Safe your EVM address owns): buys paid in USDT, sells within a daily limit, and money out only to addresses you list.', access: (g) => (g.opinion ? [`trade from your Opinion Safe ${copyable(g.opinion.safe)}, BNB Chain`] : []), caps: (a, g) => a === 'opinion:sell' || (!!g.opinion && a === OPINION_USDT_CAP) },
   { id: 'hyperliquid', name: 'Hyperliquid', chain: 'Hyperliquid', about: 'Perps orders, cancels and leverage, on the markets and up to the leverage you allow.', access: (g) => (g.hl_markets ?? []).map((m: any) => `${esc(hlName(m.asset))} up to ${esc(m.max_leverage)}x`), caps: capsByPrefix('hyperliquid:') },
   { id: 'ref', name: 'Ref Finance', chain: 'NEAR', about: 'Token swaps on NEAR, only through the pools you allow.', access: (g) => nearAt(g, (v) => /ref-finance/.test(v.receiver_id) || String(v.method).startsWith('pool:')), caps: capsByPrefix('near', 'nep141:') },
   { id: 'rhea', name: 'Rhea Lending', chain: 'NEAR', about: 'Lending on NEAR (formerly Burrow). Borrowing counts against its own limit.', access: (g) => nearAt(g, (v) => /burrow/.test(v.receiver_id)), caps: capsByPrefix('near', 'nep141:', 'borrow:near:') },
@@ -3968,7 +4144,7 @@ function payees(g: any): string[] {
 const dayText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 /** What each protocol lets an agent do, as a short phrase for the request card. */
 const PROTOCOL_VERBS: Record<string, string> = {
-  aave: 'Lend and borrow on Aave', uniswap: 'Swap on Uniswap', lido: 'Stake ETH with Lido', seaport: 'List NFTs on Seaport', polymarket: 'Trade on Polymarket',
+  opinion: 'Trade on Opinion',
   ref: 'Swap on Ref', rhea: 'Lend and borrow on Rhea', nearx: 'Stake NEAR with NearX', jupiter: 'Swap on Jupiter', 'phoenix-perps': 'Trade perps on Phoenix',
   phoenix: 'Swap on Phoenix', jito: 'Stake SOL with Jito', kamino: 'Lend and borrow on Kamino', tensor: 'Trade NFTs on Tensor', justlend: 'Lend and stake on JustLend',
   sunswap: 'Swap on SunSwap', tonstakers: 'Stake TON with Tonstakers', evaa: 'Lend on EVAA', 'xrpl-dex': 'Trade on the XRP Ledger', 'stellar-dex': 'Trade on Stellar',
@@ -4015,28 +4191,42 @@ function grantRequest(g: any, name: string, fromLink: boolean): string {
   const days = Math.max(1, Math.round((g.expires_at_ms - Date.now()) / 86_400_000));
   const idle = Math.max(1, Math.round((g.inactivity_ms ?? 0) / 86_400_000));
   const pay = payees(g).length;
+  return grantView({
+    name,
+    sub: `wants a session key for ${acct}`,
+    linkNote: fromLink ? "✓ Its key was made inside Marvii's TEE, checked on NEAR." : '',
+    where: rows,
+    refusedBy: 'The extension refuses it',
+    limits: [
+      ...caps.map((c: string) => ['Daily limit', esc(limitText(c).replace(/^Up to /, '').replace(/ a day$/, ''))] as [string, string]),
+      ['Send funds to', pay ? `${pay} saved address${pay === 1 ? '' : 'es'}` : 'Only you'],
+      ['Ends', `in ${days} day${days === 1 ? '' : 's'}`],
+      ['Stops if unused for', `${idle} day${idle === 1 ? '' : 's'}`],
+    ],
+    queued: !!g.queue_new_targets,
+  });
+}
+
+/** A grant as the New permission board shows it: who, where it can act, its limits. Shared by every kind of agent. */
+function grantView(v: { name: string; sub: string; linkNote: string; where: [string, string][]; refusedBy: string; limits: [string, string][]; queued?: boolean }): string {
+  const { name } = v;
   const tick = '<span style="width: 22px; height: 22px; border-radius: 7px; background: var(--mv-iris); color: var(--mv-paper); font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">✓</span>';
   const cross = '<span style="width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--mv-line); box-sizing: border-box; color: var(--mv-ink2); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">✕</span>';
   const line = (mark: string, what: string, where: string, last: boolean) =>
     `<div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: ${last ? '0' : '1px solid var(--mv-line)'}">${mark}<div style="flex: 1; min-width: 0"><div style="font-size: 15px; font-weight: 600">${esc(what)}</div>${where ? `<div style="font-size: 12px; color: var(--mv-ink2)">${esc(where)}</div>` : ''}</div></div>`;
-  const where = [...rows.map(([w, at]) => line(tick, w, at, false)), line(cross, "Send your money anywhere you didn't list", 'The extension refuses it', true)];
-  const limits = [
-    ...caps.map((c: string) => UI.row('Daily limit', esc(limitText(c).replace(/^Up to /, '').replace(/ a day$/, '')))),
-    UI.row('Send funds to', pay ? `${pay} saved address${pay === 1 ? '' : 'es'}` : 'Only you'),
-    UI.row('Ends', `in ${days} day${days === 1 ? '' : 's'}`),
-    UI.row('Stops if unused for', `${idle} day${idle === 1 ? '' : 's'}`, { last: true }),
-  ];
+  const where = [...v.where.map(([w, at]) => line(tick, w, at, false)), line(cross, "Send your money anywhere you didn't list", v.refusedBy, true)];
+  const limits = v.limits.map(([k, val], i) => UI.row(k, val, { last: i === v.limits.length - 1 }));
   return `<div class="grant-req">
 <section style="margin-top: 14px; background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 12px 16px">
 <span style="font-size: 13px; color: var(--mv-ink2)">Who</span>
-<div style="display: flex; align-items: center; gap: 10px; margin-top: 6px"><span style="width: 32px; height: 32px; border-radius: 10px; background: ${nameTint(name)}; color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${esc((name[0] ?? 'A').toUpperCase())}</span><span style="flex: 1; min-width: 0"><b style="font-size: 16px">${esc(name)}</b><span style="display: block; font-size: 12px; color: var(--mv-ink2)">wants a session key for ${esc(acct)}</span></span></div>
-${fromLink ? `<div style="margin-top: 10px; font-size: 12px; color: var(--mv-ink2); line-height: 1.45">"${esc(name)}" is the app's own name for itself: approve only if you started this.<span style="display: block; margin-top: 4px; color: var(--mv-success)">✓ Its key was made inside Marvii's TEE, checked on NEAR.</span></div>` : ''}
+<div style="display: flex; align-items: center; gap: 10px; margin-top: 6px"><span style="width: 32px; height: 32px; border-radius: 10px; background: ${nameTint(name)}; color: var(--mv-paper); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none">${esc((name[0] ?? 'A').toUpperCase())}</span><span style="flex: 1; min-width: 0"><b style="font-size: 16px">${esc(name)}</b><span style="display: block; font-size: 12px; color: var(--mv-ink2)">${esc(v.sub)}</span></span></div>
+${v.linkNote ? `<div style="margin-top: 10px; font-size: 12px; color: var(--mv-ink2); line-height: 1.45">"${esc(name)}" is the app's own name for itself: approve only if you started this.<span style="display: block; margin-top: 4px; color: var(--mv-success)">${esc(v.linkNote)}</span></div>` : ''}
 </section>
 ${UI.label('Where it can act')}
 <section style="background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 22px; padding: 2px 16px">${where.join('')}</section>
 ${UI.label('Limits, checked on-chain')}
 ${UI.card(limits.join(''))}
-${g.queue_new_targets ? UI.notice('It may propose new places to send', 'New recipients and contracts it asks for wait the delay first, and you can cancel each one.') : ''}
+${v.queued ? UI.notice('It may propose new places to send', 'New recipients and contracts it asks for wait the delay first, and you can cancel each one.') : ''}
 </div>`;
 }
 // ---- Bottom tabs: Assets, Swap, Permissions, Protean, and the round Search ----
@@ -4069,7 +4259,7 @@ function markTab(view: string) {
 // ---- Search: find a protocol, see who can use it, or connect with a link ----
 
 const PROTOCOL_KIND: Record<string, string> = {
-  aave: 'Lending', uniswap: 'Swaps', lido: 'Staking', seaport: 'NFTs', polymarket: 'Prediction', hyperliquid: 'Perps',
+  opinion: 'Prediction', hyperliquid: 'Perps',
   ref: 'Swaps', rhea: 'Lending', nearx: 'Staking', jupiter: 'Swaps', 'phoenix-perps': 'Perps', phoenix: 'Swaps',
   jito: 'Staking', kamino: 'Lending', tensor: 'NFTs', justlend: 'Lending', sunswap: 'Swaps', tonstakers: 'Staking',
   evaa: 'Lending', 'xrpl-dex': 'Swaps', 'stellar-dex': 'Swaps', blend: 'Lending', nfts: 'NFTs', payments: 'Payments',
@@ -4273,6 +4463,13 @@ async function connectFromLink() {
   window.history.replaceState(null, '', location.pathname + location.search + '#/agents');
   route();
   if (req.v !== 1) throw new Error('unknown request version');
+  if (req.evm) {
+    // An agent on an EVM chain: the account's own rules there (smart-ui.ts).
+    const ctx = evmCtx();
+    if (!ctx) throw new Error('sign in with your passkey first');
+    const m = await import('./smart-ui');
+    return m.evmFromLink(ctx, req);
+  }
   if (!/^[0-9a-f]{64}$/.test(req.public_key ?? '')) throw new Error('bad agent key');
   if (!/^[a-z0-9_.-]{1,64}$/.test(req.key_id ?? '')) throw new Error('bad key name');
   const name = String(req.app?.name ?? '').slice(0, 64);
@@ -4377,12 +4574,13 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
     const g = a.args.grant;
     // Every part of a grant must be shown; a part this page can't explain
     // blocks approval (explainSafe turns the throw into a warning).
-    const KNOWN = ['public_key', 'label', 'expires_at_ms', 'inactivity_ms', 'near_venues', 'evm_venues', 'near_recipients', 'evm_recipients', 'caps', 'queue_new_targets', 'hl_markets', 'evm_self', 'evm_nft_floor', 'utxo', 'sol', 'xrpl', 'stellar', 'tron', 'ton'];
+    const KNOWN = ['public_key', 'label', 'expires_at_ms', 'inactivity_ms', 'near_venues', 'evm_venues', 'near_recipients', 'evm_recipients', 'caps', 'queue_new_targets', 'hl_markets', 'evm_self', 'evm_nft_floor', 'utxo', 'sol', 'xrpl', 'stellar', 'tron', 'ton', 'aster', 'synthetix', 'opinion'];
     const unknown = Object.keys(g).filter((k) => !KNOWN.includes(k));
     if (unknown.length) throw new Error(`This grant has parts this page can't show you (${unknown.join(', ')})`);
     const list = (xs: string[], none: string) => (xs?.length ? xs.map((x) => copyable(String(x))).join(', ') : none);
     const sections: string[] = [];
-    if (g.evm_nft_floor && g.evm_nft_floor !== '0') sections.push(`<li>May list your NFTs on Seaport (OpenSea's contract) for no less than <b>${esc(fmtUnits(BigInt(g.evm_nft_floor), 18))}</b> in the chain's coin, to you</li>`);
+    // Seaport listings moved to the smart account; the extension refuses a floor.
+    if (g.evm_nft_floor && g.evm_nft_floor !== '0') throw new Error('This grant asks for Seaport listings, which the extension no longer signs');
     if (g.sol) {
       const venues = (g.sol.venues ?? []).map((v: any) => `${esc(SOL_PROGRAMS[v.program] ?? short(v.program))}${v.scope === v.program ? '' : ` (${esc(short(v.scope))})`}`);
       sections.push(`<li>On <b>Solana</b> (${copyable(g.sol.self_address)}): may use ${venues.length ? venues.join(', ') : 'no protocols'}; may pay ${list(g.sol.recipients, 'no one directly')}${g.sol.nft_floor && g.sol.nft_floor !== '0' ? `; may list NFTs on Tensor for no less than <b>${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL</b>` : ''}${g.sol.perps?.length ? `; may ${perpsWords(g.sol.perps)}` : ''}. What protocols return comes back to that address.</li>`);
@@ -4406,6 +4604,9 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
         ${g.evm_self ? `<li>Results of those calls go only to your account ${copyable(g.evm_self)}</li>` : ''}
         ${(g.utxo ?? []).map((u: any) => `<li>May pay on <b>${esc(PAY_NAMES[u.chain] ?? u.chain)}</b>: ${u.recipients.length ? u.recipients.map((r: string) => copyable(utxoAddr(u.chain, r))).join(', ') : 'no one directly'}; change only to ${copyable(utxoAddr(u.chain, u.self_script))}</li>`).join('')}
         ${(g.hl_markets ?? []).map((m: any) => `<li>May trade <b>${esc(hlName(m.asset))}</b> on Hyperliquid testnet, at most <b>${esc(m.max_leverage)}x</b> leverage, signed by your account's EVM address</li>`).join('')}
+        ${g.opinion ? `<li>May trade on <b>Opinion</b> from your Opinion Safe ${copyable(g.opinion.safe)} (BNB Chain), signed by your account's EVM address as its owner: orders, approving Opinion's exchange, redeeming resolved shares, and paying USDT out only to the addresses listed here; may also ask Opinion for an API key</li>` : ''}
+        ${g.synthetix ? `<li>May trade on <b>Synthetix</b> perps (sub-account ${esc(g.synthetix.sub_account_id)} of ${copyable(g.synthetix.owner)}): ${(g.synthetix.markets ?? []).map((m: any) => `<b>${esc(m.symbol)}</b> up to <b>${esc(m.max_leverage)}x</b>`).join(', ') || 'no markets'}, orders signed by the trading key ${copyable(g.synthetix.trader)}; the manager key ${copyable(g.synthetix.manager)} may add or remove that trading key and withdraw only to ${copyable(g.synthetix.owner)}</li>` : ''}
+        ${g.aster ? `<li>May trade on <b>Aster</b> perps: ${(g.aster.markets ?? []).map((m: any) => `<b>${esc(m.symbol)}</b> up to <b>${esc(m.max_leverage)}x</b>`).join(', ') || 'no markets'}, with limit orders only, signed by an agent key ${copyable(g.aster.agent)}; your account's EVM address may approve that agent for perps only, never withdrawals, for at most 90 days</li>` : ''}
         ${sections.join('')}
         <li>At most ${g.caps.length ? g.caps.map((c: any) => capWords(c.asset, c.daily)).join(', ') : 'nothing'} a day</li>
         <li>Until ${esc(new Date(g.expires_at_ms).toLocaleString())}, or after ${esc(Math.round(g.inactivity_ms / 86_400_000))} days unused</li>
@@ -4627,15 +4828,7 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
     return html.endsWith('</ul></details>') ? html.slice(0, -'</details>'.length) + tech + '</details>' : html;
   };
   m.innerHTML = isRequest
-    ? `
-    <div class="backdrop full"><div class="screen tx-failed grant-sheet">
-      ${UI.head('New permission', location.hash || '#/agents').replace('aria-label="Back"', 'id="grant-back" aria-label="Close"')}
-      ${reqCall()}
-      <div style="margin: 24px 0 8px"><button type="button" class="board-btn" id="yes">Grant with passkey</button></div>
-      <div style="text-align: center"><button type="button" class="link-btn" id="no">Not now</button></div>
-      <p style="margin: 14px 0 28px; text-align: center; font-size: 12px; color: var(--mv-ink2)">Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.</p>
-      <div id="status" class="status"></div>
-    </div></div>`
+    ? grantSheet(reqCall(), `Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.`)
     : `<div class="backdrop" style="background: rgba(0,0,0,0.5)"><div class="sheet-screen">${passkeySheet({
       host: location.host,
       title: ctx.app ? `${ctx.app.name} wants access to your account` : 'Confirm with your passkey',
@@ -4646,6 +4839,26 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
       foot: `Valid until ${new Date(d.deadline).toLocaleTimeString()}. Decoded on this page from the exact message your passkey signs. Your device checks your face or fingerprint; it never leaves the device.`,
     })}</div></div>`;
   if (blocked) document.getElementById('yes')!.setAttribute('data-off', '');
+  // A grant naming an Opinion Safe: approve only once that Safe is read on
+  // BNB Chain and only this account's EVM address controls it.
+  const og = d.external.flatMap((p) => p.actions).find((a) => a.method === 'grant_session' && a.args?.grant?.opinion)?.args.grant;
+  if (og && !blocked) {
+    blocked = true;
+    const yes = m.querySelector<HTMLElement>('#yes')!;
+    yes.setAttribute('data-off', '');
+    const st = m.querySelector<HTMLElement>('#status');
+    if (st) st.textContent = 'Checking your Opinion Safe on BNB Chain…';
+    opinionSafeOk(String(og.opinion.safe), String(og.evm_self ?? '')).then((why) => {
+      if (!document.body.contains(yes)) return;
+      if (why) {
+        if (st) st.innerHTML = `<span class="error">Can't approve: the Opinion Safe ${esc(short(String(og.opinion.safe)))} ${esc(why)}.</span>`;
+        return;
+      }
+      if (st) st.textContent = '✓ Opinion Safe checked: only your EVM address controls it.';
+      blocked = false;
+      yes.removeAttribute('data-off');
+    });
+  }
   document.getElementById('no')!.onclick = (e) => {
     e.preventDefault();
     m.innerHTML = '';
@@ -4686,6 +4899,47 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
       } else {
         txFailed(m, defaultTitle(d), msg, sent);
       }
+    }
+  };
+}
+
+/** The New permission sheet around a grant's view. */
+function grantSheet(inner: string, foot: string): string {
+  return `
+    <div class="backdrop full"><div class="screen tx-failed grant-sheet">
+      ${UI.head('New permission', location.hash || '#/agents').replace('aria-label="Back"', 'id="grant-back" aria-label="Close"')}
+      ${inner}
+      <div style="margin: 24px 0 8px"><button type="button" class="board-btn" id="yes">Grant with passkey</button></div>
+      <div style="text-align: center"><button type="button" class="link-btn" id="no">Not now</button></div>
+      <p style="margin: 14px 0 28px; text-align: center; font-size: 12px; color: var(--mv-ink2)">${foot}</p>
+      <div id="status" class="status"></div>
+    </div></div>`;
+}
+
+/** A grant signed another way than a NEAR message (an EVM agent): the same
+ *  sheet, passkey, waiting, success and failure screens as confirm(). `run`
+ *  calls `sent()` once the passkey has signed and the operation is out. */
+function confirmGrant(inner: string, foot: string, run: (sent: () => void) => Promise<Done>) {
+  const m = document.getElementById('modal')!;
+  m.innerHTML = grantSheet(inner, foot);
+  const close = (e: Event) => (e.preventDefault(), (m.innerHTML = ''));
+  document.getElementById('no')!.onclick = close;
+  document.getElementById('grant-back')!.onclick = close;
+  document.getElementById('yes')!.onclick = async (e) => {
+    e.preventDefault();
+    let out = false;
+    try {
+      busy('Waiting for your passkey…');
+      const done = await within(run(() => ((out = true), busy('Confirming…'))), 180000);
+      m.innerHTML = '';
+      busy(null);
+      success(done);
+      drawPerms();
+    } catch (err) {
+      busy(null);
+      const msg = String((err as Error).message ?? err);
+      if (!out && /cancel|not ?allowed|abort|timed? ?out|operation either timed out/i.test(msg)) passkeyFailed(m, () => document.getElementById('yes')?.click());
+      else txFailed(m, 'New permission', msg, out);
     }
   };
 }

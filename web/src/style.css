@@ -829,3 +829,10 @@ a.ex-act { height: 32px; padding: 0 14px; border-radius: 999px; background: var(
 .grant-sheet details.more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .grant-sheet details.more ul { padding-left: 18px; line-height: 1.5; }
 .grant-sheet details.more pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; }
+/* New permission: the board's tick boxes, on real checkboxes (perm-ui.ts tick). */
+.screen .mv-tick input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.screen .mv-tick .mv-box { width: 22px; height: 22px; box-sizing: border-box; border-radius: 7px; border: 2px solid var(--mv-line); flex: none; display: flex; align-items: center; justify-content: center; color: var(--mv-paper); font-size: 14px; font-weight: 700; }
+.screen .mv-tick input:checked + .mv-box { background: var(--mv-iris); border-color: var(--mv-iris); }
+.screen .mv-tick input:checked + .mv-box::after { content: '✓'; }
+.screen .mv-tick input:focus-visible + .mv-box { outline: 2px solid var(--mv-iris); outline-offset: 2px; }
+.screen .mv-more[hidden] { display: none; }

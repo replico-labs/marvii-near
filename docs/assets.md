@@ -68,12 +68,19 @@ Approved by the owner on 22 December 2026, for the first policy version. A sessi
 | HyperEVM | WHYPE | `0x5555555555555555555555555555555555555555` | 18 | swaps, lending |
 | | USDC | `0xb88339CB7199b77E23DB6E890353E22632Ba630f` | 6 | swaps, lending |
 | | kHYPE | `0xfD739d4e423301CE9385c1fb8850539D657C296D` | 18 | Kinetiq, lending |
+| Tempo | pathUSD | `0x20c0000000000000000000000000000000000000` | 6 | DEX, payments, fees |
+| | OUSD | `0x20c0000000000000000000006a37da5c996874be` | 6 | DEX, payments, fees, Earn |
+
+This list and `MainnetVenueTable.isListed` were compared address by address on 26 December 2026: they match on all ten chains.
+
+**Aster deposits** (built 26 December 2026, `docs/venues-evm.md`): on Ethereum, Arbitrum and BNB Chain a session may deposit a granted token, or the native coin, into Aster's vault, but only for a recipient the grant lists, never for the smart account. Which tokens the vault accepts is the vault's own list (`_supportCurrency`), not checked here; a token it doesn't take simply fails.
 
 ## Testnets
 
 The test assets are the ones each testnet venue actually uses, listed in `docs/venues-v1.md`: the Aave reserves per testnet (Aave's own faucet tokens on Sepolia and Arbitrum Sepolia), the Venus markets on BNB testnet, and each chain's wrapper. New findings:
 - **HyperEVM testnet:** WHYPE is at the same address as on mainnet, `0x5555…5555` (code, symbol WHYPE, 18 decimals).
 - **Monad testnet:** the WMON address in Uniswap's router SDK (`0x760A…5701`) has no code, so Monad testnet still has no listed wrapper.
+- **Tempo testnet (Moderato):** pathUSD and OUSD are at the same addresses as on mainnet (code, `symbol()` PathUSD and OUSD; 6 decimals per Tempo's docs); the faucet hands out both. Tempo has no native coin, so no wrapper. Details in `docs/tempo.md`.
 - **Amoy:** Polymarket's test collateral `0x9c4e1703476e875070ee25b56a58b008cfb8fa78` (symbol USDC, 6 decimals). A WPOL at `0x360ad4f9a9A8EFe9A8DCB5f461c4Cc1047E1Dcf9` answers as WPOL with 18 decimals, but no vendor package lists it, so it's left out until one does.
 
 ## Left out on purpose

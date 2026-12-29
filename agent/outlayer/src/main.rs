@@ -30,6 +30,10 @@ use std::io::Read;
 const DOMAIN: &str = "marvii-session-v1";
 /// The key's path in the manifest.
 const KEY: &str = "marvii-agent";
+/// The EVM session key (secp256k1): the ECDSA signer of Kernel permissions.
+const EVM_KEY: &str = "marvii-evm";
+
+mod evm;
 /// How long a signed message stays valid. The extension accepts at most 10
 /// minutes ahead.
 const VALID_MS: u64 = 5 * 60 * 1000;
@@ -56,7 +60,12 @@ pub enum HlAction {
 
 /// The extension's action types (`rules::Action`); any other is refused.
 const ACTION_TYPES: [&str; 11] = ["near_call", "evm_tx", "hl_order", "hl_cancel", "hl_leverage", "utxo_pay", "xrpl_tx", "stellar_tx", "tron_tx", "ton_tx", "sol_tx"];
-const MORE_TYPES: [&str; 4] = ["seaport_order", "intents_deposit", "polymarket_order", "phoenix_order"];
+const MORE_TYPES: [&str; 16] = [
+    "intents_deposit", "opinion_order", "opinion_safe_tx", "opinion_api_key", "phoenix_order",
+    "aster_order", "aster_cancel", "aster_leverage", "aster_approve_agent",
+    "synthetix_order", "synthetix_cancel", "synthetix_cancel_all", "synthetix_leverage",
+    "synthetix_withdraw", "synthetix_add_trader", "synthetix_remove_trader",
+];
 /// The largest action accepted (a Solana transaction with 12 instructions fits).
 const MAX_ACTION_BYTES: usize = 16 * 1024;
 
@@ -114,6 +123,8 @@ struct Input {
     key_id: Option<String>,
     nonce: Option<u64>,
     action: Option<Action>,
+    chain_id: Option<u64>,
+    user_op: Option<evm::UserOp>,
 }
 
 /// The message the extension verifies, field for field (`SessionMessage`).
@@ -206,7 +217,26 @@ fn run(raw: &str) -> Result<Value, String> {
             let signature = hex::encode(api::sign(KEY, None, &digest)?);
             Ok(json!({ "public_key": public_key, "msg": msg, "signature": signature, "signer": std::env::var("NEAR_USER_ACCOUNT_ID").unwrap_or_default() }))
         }
-        _ => Err("operation must be public_key or sign".into()),
+        "evm_address" => {
+            let address = evm::address(&api::public_key(EVM_KEY, None)?)?;
+            Ok(json!({ "address": format!("0x{}", hex::encode(address)) }))
+        }
+        "sign_user_op" => {
+            // Like `sign`, only from a NEAR transaction, so every signature
+            // is an on-chain run with its TDX quote.
+            std::env::var("NEAR_BLOCK_TIMESTAMP").ok().filter(|t| !t.is_empty() && t != "0")
+                .ok_or("sign_user_op runs only from a NEAR transaction")?;
+            let op = input.user_op.ok_or("missing user_op")?;
+            let hash = evm::user_op_hash(&op, input.chain_id.ok_or("missing chain_id")?)?;
+            let address = evm::address(&api::public_key(EVM_KEY, None)?)?;
+            let signature = evm::kernel_signature(&api::sign(EVM_KEY, None, &hash)?)?;
+            Ok(json!({
+                "address": format!("0x{}", hex::encode(address)),
+                "user_op_hash": format!("0x{}", hex::encode(hash)),
+                "signature": format!("0x{}", hex::encode(signature)),
+            }))
+        }
+        _ => Err("operation must be public_key, sign, evm_address or sign_user_op".into()),
     }
 }
 

@@ -3,11 +3,8 @@
 // the MPC network to sign. The agent then broadcasts the signed transaction.
 //
 //   node agent.mjs keygen                       creates the agent key, prints its public key
-//   node agent.mjs approve <usdc>               approve the Aave pool for <usdc> USDC
-//   node agent.mjs supply <usdc>                supply <usdc> USDC to Aave
-//   node agent.mjs transfer <usdc> <0x address> try to send USDC away (must be refused)
-//   node agent.mjs uniswap <usdc>                swap USDC for WETH on Uniswap V3 (Base Sepolia)
-//   node agent.mjs withdraw <usdc>               withdraw USDC from Aave
+//   node agent.mjs transfer <usdc> <0x address> send USDC (refused unless the grant lists the address)
+//   node agent.mjs balance                      the account's USDC on Base Sepolia
 //   node agent.mjs pay <bitcoin|litecoin|bitcoin-cash|zcash> <amount> <address>
 //                                               pay on a payment-only chain
 //   node agent.mjs hl-leverage <n>              set ETH leverage on Hyperliquid testnet
@@ -31,31 +28,18 @@ const RELAYER = process.env.RELAYER ?? 'http://localhost:8787';
 const KEYS = process.env.MARVII_NEAR_KEYS;
 const WALLET = process.env.WALLET;
 const CHAIN_ID = 84532;
-// Aave V3 on Base Sepolia, from bgd-labs/aave-address-book (AaveV3BaseSepolia.sol),
-// checked on-chain: the pool's getReservesList() includes this USDC.
-const POOL = '0x8bab6d1b75f19e9ed9fce8b9bd338844ff79ae27';
+// EVM venues (Aave, Uniswap and the rest) are the smart account's, checked
+// on-chain (contracts/); the extension only pays listed recipients here.
+// Aave's test USDC on Base Sepolia (bgd-labs/aave-address-book).
 const USDC = '0xba50cd2a20f6da35d788639e581bca8d0b5d4d5f';
 // Refusals the delay queue can handle (extension v3, rules.rs).
 const NEW_TARGET = ['recipient not allowed', 'token recipient not allowed', 'not an allowed venue', 'spender is not a venue'];
 const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n; // secp256k1 order
 
 const evm = createPublicClient({ chain: baseSepolia, transport: http(process.env.EVM_RPC ?? 'https://sepolia.base.org') });
-// Uniswap V3 on Base Sepolia: SwapRouter02 and QuoterV2, both checked
-// on-chain (factory() is the Uniswap V3 factory, WETH9() is Base's WETH).
-const ROUTER = '0x94cc0aac535ccdb3c01d6787d6413c739ae12bc4';
-const QUOTER = '0xc5290058841028f1614f3a6f0f5816cad0df5e27';
-const WETH = '0x4200000000000000000000000000000000000006';
 const abi = parseAbi([
-  'function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256)',
-  'function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160, uint32, uint256)',
-  'function withdraw(address asset, uint256 amount, address to) returns (uint256)',
-  'function approve(address spender, uint256 amount) returns (bool)',
   'function transfer(address to, uint256 amount) returns (bool)',
-  'function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)',
-  'function borrow(address asset, uint256 amount, uint256 interestRateMode, uint16 referralCode, address onBehalfOf)',
-  'function repay(address asset, uint256 amount, uint256 interestRateMode, address onBehalfOf) returns (uint256)',
   'function balanceOf(address) view returns (uint256)',
-  'function getUserAccountData(address user) view returns (uint256 totalCollateralBase, uint256 totalDebtBase, uint256 availableBorrowsBase, uint256 currentLiquidationThreshold, uint256 ltv, uint256 healthFactor)',
 ]);
 
 const keyFile = () => path.join(KEYS, 'demo-agent.json');
@@ -337,53 +321,13 @@ const [cmd, a1, a2] = process.argv.slice(2);
 if (cmd === 'keygen') {
   if (!fs.existsSync(keyFile())) fs.writeFileSync(keyFile(), JSON.stringify({ seed_hex: crypto.randomBytes(32).toString('hex') }));
   console.log(publicHex(agentKey()));
-} else if (cmd === 'approve') {
-  console.log(`approve Aave pool for ${a1} USDC`);
-  await send(USDC, encodeFunctionData({ abi, functionName: 'approve', args: [POOL, usdc(a1)] }));
-} else if (cmd === 'supply') {
-  const from = await walletAddress(await relayer('/config'));
-  console.log(`supply ${a1} USDC to Aave for ${from}`);
-  await send(POOL, encodeFunctionData({ abi, functionName: 'supply', args: [USDC, usdc(a1), from, 0] }));
 } else if (cmd === 'transfer') {
   console.log(`transfer ${a1} USDC to ${a2}`);
   await send(USDC, encodeFunctionData({ abi, functionName: 'transfer', args: [a2, usdc(a1)] }));
-} else if (cmd === 'uniswap') {
+} else if (cmd === 'balance') {
   const from = await walletAddress(await relayer('/config'));
-  const amountIn = usdc(a1);
-  // The quote, then 2% slippage: the swap reverts if it would give less.
-  const { result } = await evm.simulateContract({ address: QUOTER, abi, functionName: 'quoteExactInputSingle', args: [{ tokenIn: USDC, tokenOut: WETH, amountIn, fee: 3000, sqrtPriceLimitX96: 0n }] });
-  const minOut = (result[0] * 98n) / 100n;
-  console.log(`approve the Uniswap router for ${a1} USDC`);
-  if (await send(USDC, encodeFunctionData({ abi, functionName: 'approve', args: [ROUTER, amountIn] }))) {
-    console.log(`swap ${a1} USDC for at least ${Number(minOut) / 1e18} WETH, to ${from}`);
-    await send(ROUTER, encodeFunctionData({ abi, functionName: 'exactInputSingle', args: [{ tokenIn: USDC, tokenOut: WETH, fee: 3000, recipient: from, amountIn, amountOutMinimum: minOut, sqrtPriceLimitX96: 0n }] }));
-  }
-} else if (cmd === 'uniswap-to') {
-  // An attack: the swap's output to someone else. The extension refuses it.
-  const amountIn = usdc(a1);
-  console.log(`swap ${a1} USDC with the output to ${a2}`);
-  await send(ROUTER, encodeFunctionData({ abi, functionName: 'exactInputSingle', args: [{ tokenIn: USDC, tokenOut: WETH, fee: 3000, recipient: a2, amountIn, amountOutMinimum: 1n, sqrtPriceLimitX96: 0n }] }));
-} else if (cmd === 'withdraw') {
-  const from = await walletAddress(await relayer('/config'));
-  console.log(`withdraw ${a1} USDC from Aave to ${from}`);
-  await send(POOL, encodeFunctionData({ abi, functionName: 'withdraw', args: [USDC, usdc(a1), from] }));
-} else if (cmd === 'position') {
-  const from = await walletAddress(await relayer('/config'));
-  const [usdcBal, acct] = await Promise.all([
-    evm.readContract({ address: USDC, abi, functionName: 'balanceOf', args: [from] }),
-    evm.readContract({ address: POOL, abi, functionName: 'getUserAccountData', args: [from] }),
-  ]);
-  console.log(`${from}: ${Number(usdcBal) / 1e6} USDC; Aave collateral ${Number(acct[0]) / 1e8} USD, debt ${Number(acct[1]) / 1e8} USD, can borrow ${Number(acct[2]) / 1e8} USD`);
-} else if (cmd === 'borrow') {
-  const from = await walletAddress(await relayer('/config'));
-  console.log(`borrow ${a1} USDC from Aave (variable rate) for ${a2 ?? from}`);
-  await send(POOL, encodeFunctionData({ abi, functionName: 'borrow', args: [USDC, usdc(a1), 2n, 0, a2 ?? from] }));
-} else if (cmd === 'repay') {
-  const from = await walletAddress(await relayer('/config'));
-  console.log(`approve and repay ${a1} USDC of the account's Aave debt`);
-  if (await send(USDC, encodeFunctionData({ abi, functionName: 'approve', args: [POOL, usdc(a1)] }))) {
-    await send(POOL, encodeFunctionData({ abi, functionName: 'repay', args: [USDC, usdc(a1), 2n, from] }));
-  }
+  const bal = await evm.readContract({ address: USDC, abi, functionName: 'balanceOf', args: [from] });
+  console.log(`${from}: ${Number(bal) / 1e6} USDC`);
 } else if (cmd === 'pay') {
   const [chain, amount, to] = process.argv.slice(3);
   console.log(`pay ${amount} on ${chain} to ${to}`);
@@ -399,5 +343,5 @@ if (cmd === 'keygen') {
   console.log(`cancel ETH order ${a1} on Hyperliquid testnet`);
   await hl({ type: 'hl_cancel', asset: HL_ETH, oid: Number(a1), nonce: Date.now() });
 } else {
-  console.log('usage: agent.mjs keygen | approve <usdc> | supply <usdc> | transfer <usdc> <0x address> | uniswap <usdc> | uniswap-to <usdc> <0x address> | withdraw <usdc> | hl-leverage <n> | hl-order <buy|sell> <size> <price> [tif] | hl-cancel <oid>');
+  console.log('usage: agent.mjs keygen | transfer <usdc> <0x address> | balance | hl-leverage <n> | hl-order <buy|sell> <size> <price> [tif] | hl-cancel <oid>');
 }

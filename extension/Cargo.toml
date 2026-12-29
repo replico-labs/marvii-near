@@ -27,6 +27,8 @@ near-sdk = { version = "5.30.0", features = ["unit-testing"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand = "0.8"
 sha2 = "0.10"
+# Recovers signers in the Aster tests (aster.rs vectors signed by Foundry).
+k256 = { version = "0.13", features = ["ecdsa"] }
 
 [profile.release]
 codegen-units = 1

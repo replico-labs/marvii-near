@@ -6,7 +6,7 @@ Marvii is a passkey wallet: self-custody secured by your phone's Face ID or fing
 - **One account, many chains.** The same account holds NEAR, has one address on every EVM chain, and has its own address on Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash, all signed through NEAR Chain Signatures.
 - **Agents and apps get session keys** with rules NEAR checks on every request:
   - which protocols they may use, on every chain the account has. The extension knows each protocol's calls and checks that whatever comes back goes only to the account itself:
-    - EVM: Aave V3, Uniswap V3, Lido, Seaport (OpenSea) listings, Polymarket orders, and any contract and function the owner lists
+    - EVM: only what needs the account's ordinary key: Opinion trading on BNB Chain (from the account's Opinion Safe), Aster and Synthetix trading, and payments to addresses the owner lists. Every other EVM protocol (Aave, Uniswap, Lido, Seaport, Polymarket and the rest) is used from the passkey's own EVM account (Kernel v3.3, ERC-4337), whose rules are checked on-chain by Marvii's policy contract (`contracts/`; moved 28 December 2026). Those agents appear in Permissions like any other
     - NEAR: Ref Finance, Rhea Lending, Stader NearX, and other contracts the owner lists (the demo agent also stakes on LiNEAR, Meta Pool and rNEAR this way)
     - Solana: Jupiter, Phoenix (spot and perps), Jito, Kamino, Tensor
     - TRON: JustLend (including sTRX staking), SunSwap; TON: Tonstakers, EVAA; XRP Ledger and Stellar: their order books and AMMs; Stellar: Blend
@@ -27,7 +27,7 @@ Testnet only (top-ups through NEAR Intents use real mainnet funds). The contract
 
 ## What happened on testnet
 
-These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026), or, for protocols that exist only on mainnet (Jupiter, Phoenix, Polymarket), on a local fork of mainnet: Aave (supply, borrow, repay, withdraw), Uniswap and Seaport on Base Sepolia; Lido on Hoodi; Hyperliquid testnet; Jito, Kamino and Tensor on Solana devnet; Ref, Rhea Lending, NearX, rNEAR, Meta Pool and LiNEAR on NEAR; SunSwap, JustLend, sTRX and NFTs on TRON (Nile); EVAA and tsTON on TON; the order book, AMM and NFTs on the XRP Ledger; the order book, AMM and Blend on Stellar; Bitcoin, Zcash and Cardano payments; Phoenix perps from an agent whose key is in a TEE; and the refusals for each. A summary table, transaction hashes and explorer links are in [TESTNET.md](TESTNET.md).
+These ran on NEAR testnet and each chain's testnet (8 to 13 November 2026; the EVM venues among them moved to the smart account on 28 December 2026), or, for protocols that exist only on mainnet (Jupiter, Phoenix, Polymarket), on a local fork of mainnet: Aave (supply, borrow, repay, withdraw), Uniswap and Seaport on Base Sepolia; Lido on Hoodi; Hyperliquid testnet; Jito, Kamino and Tensor on Solana devnet; Ref, Rhea Lending, NearX, rNEAR, Meta Pool and LiNEAR on NEAR; SunSwap, JustLend, sTRX and NFTs on TRON (Nile); EVAA and tsTON on TON; the order book, AMM and NFTs on the XRP Ledger; the order book, AMM and Blend on Stellar; Bitcoin, Zcash and Cardano payments; Phoenix perps from an agent whose key is in a TEE; and the refusals for each. A summary table, transaction hashes and explorer links are in [TESTNET.md](TESTNET.md).
 
 Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in [NEXT.md](NEXT.md).
 
@@ -48,7 +48,7 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
 
 - **`extension/`** is the session-key extension (Rust, near-sdk). The wallet's owner installs it, and it holds no funds.
   - It decodes every request itself and builds what gets signed: NEAR calls and NEP-141 transfers, EIP-1559 transactions, Solana messages, TRON, TON, XRP Ledger and Stellar transactions, Bitcoin-style and Cardano payments, and the off-chain orders of Hyperliquid, Polymarket and Seaport. It never signs bytes it is handed.
-  - For venue calls whose layout it knows (Aave `supply`, `withdraw`, `repay`; Uniswap V3 `exactInputSingle`), it reads where the result goes (`onBehalfOf`, `to`, `recipient`). That must be the account's own EVM address, named in the grant the passkey signed, so an agent can't deposit or swap for someone else. Extra or dirty data is refused (extension v5).
+  - On EVM it signs only payments to listed recipients (plus its own Opinion, Aster and Synthetix actions): a grant may list no EVM contract, and a queued request can't reach a new one (28 December 2026; until then it also checked Aave, Uniswap, Lido, Seaport and Polymarket calls, now the smart account's).
   - For Hyperliquid, the agent sends an order's fields, never bytes to sign. The extension encodes the action as Hyperliquid's SDK does (MessagePack) and builds the EIP-712 digest itself, with the source fixed to Hyperliquid testnet. A signature from it is valid only on that exchange and network, and can't be an EVM transaction.
   - Order value (price × size) counts against a daily USD cap; leverage is capped per market; the nonce must be within 5 minutes of now.
   - On Solana, each instruction is checked against the program's layout: the account's own token accounts in and out, no extra fee, slippage limits. Phoenix perps runs the way protean-bot's desk does: the account's key may only move collateral between its own Phoenix accounts and delegate an isolated subaccount to the account's own trading key, which may only place limit orders on listed markets, up to a set size, and can never withdraw.
@@ -62,25 +62,29 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
   - the WebAuthn proof
   - the EVM transaction decoding and hash, sharing the extension's `evm.rs` source
 - **`relayer/`** pays gas and nothing else. It only relays for wallets built from our code, and checks the passkey's proof before spending gas. Everything it forwards is checked again on-chain.
+  - `POST /evm/{chain}/rpc` forwards EVM account operations (EntryPoint 0.7 only) to ZeroDev's bundler and paymaster, with a cap on sponsorships per hour (`MARVII_EVM_SPONSOR_HOUR`, default 300). The ZeroDev project ID stays on the relayer, never in the page.
 - **`web/`** is the page:
   - create with a passkey
   - Bottom tabs: Assets, Swap, Permissions and Protean, plus a round Search button
   - Assets (home): the account, then a tile per chain. Each chain's page has Send and Receive (address and QR code), what it holds, and its recent history from the chain's explorer. Send works on every chain: NEAR, nine EVM chains, Bitcoin, Solana, TRON, XRP, Cardano, Litecoin, Dogecoin, Bitcoin Cash and Zcash
   - Swap: a live NEAR Intents quote (1Click, `dry: true`), with a link to Top up another chain: a real quote paying your own address, deposited with the passkey (mainnet funds)
   - Hyperliquid (on the HyperEVM page): the account's spot and perps USDC, and Move to perps with the passkey
-  - Permissions: every agent and app with access, with Revoke, and a dropdown of protocols by chain
+  - Permissions: every agent and app with access, with Revoke, and a dropdown of protocols by chain. Agents on EVM chains are granted on the same New permission sheet (from a permission link with an `evm` part, or by hand), installed on the passkey's EVM account in one passkey operation, and revoked the same way
   - Search: find a protocol by name, chain or kind (lending, swaps, perps, staking, NFTs, prediction, payments). Each protocol's page lists the agents that can use it, what they may do there and their daily limits, with Revoke. Access comes from permission links (pasted under Search, or opened directly); a form to add a key by hand stays under "Building an agent?" for testing
   - Protean (preview): the agent's model choice, chat and eight playbooks (VOTE, PREDICT, PERPS, SUBS, TRADE, LP, BIZ, AUDIT). The service that runs them isn't built yet, so model, chat and Turn on are disabled; playbook drafts save on the device only
   - Confirm, which decodes exactly what the passkey signs
   - approvals, the queue, and a one-tap move to a newer extension
 - **`sdk/`** is [`@replico-labs/marvii-sdk`](https://www.npmjs.com/package/@replico-labs/marvii-sdk) on npm: an agent's key in OutLayer's TEE, permission links, and a builder for every action type.
-- **`agent/`** holds demo agents. Each holds only a session key and checks every signature against the account's address before broadcasting: `agent.mjs` (Aave, Uniswap and payments on Base Sepolia, Hyperliquid testnet), `eth.mjs` (Lido, Seaport), `near.mjs` (Ref, Rhea, NearX), `solana.mjs`, `tron.mjs`, `ton.mjs`, `xrpl.mjs`, `stellar.mjs`, `intents.mjs` (top-ups), and on mainnet forks `jupiter.mjs`, `phoenix.mjs`, `phoenix-perps.mjs` and `polymarket.mjs`.
-  - **`agent/outlayer/`** holds the agent's key in OutLayer's TEE. A Rust module (wasm32-wasip2, 171 KB) declares one ed25519 key bound to its own build (`bind: "wasm"`). OutLayer derives the key inside the enclave and signs only through host calls, so the module never sees it. The module builds the agent's message itself, for the action types the extension knows (Hyperliquid, EVM, Solana and Phoenix perps orders, the other chains, Seaport, Polymarket, Intents top-ups), with the deadline taken from the NEAR block's time; it never signs bytes it is handed. Each run is a NEAR transaction to `outlayer.testnet`, and `testnet-api.outlayer.ai/attestations/by-tx/<tx>` returns its TDX quote. `agent.mjs` holds no key: it asks the module to sign, then sends to the relayer and Hyperliquid.
+- **`agent/`** holds demo agents. Each holds only a session key and checks every signature against the account's address before broadcasting: `agent.mjs` (payments on Base Sepolia, Hyperliquid testnet), `near.mjs` (Ref, Rhea, NearX), `solana.mjs`, `tron.mjs`, `ton.mjs`, `xrpl.mjs`, `stellar.mjs`, `intents.mjs` (top-ups), and on mainnet forks `jupiter.mjs`, `phoenix.mjs` and `phoenix-perps.mjs`. The EVM demos (`eth.mjs` for Lido and Seaport, `polymarket.mjs`, Aave and Uniswap in `agent.mjs`) were removed with those venues on 28 December 2026; TESTNET.md keeps their results.
+  - **`agent/outlayer/`** holds the agent's key in OutLayer's TEE. A Rust module (wasm32-wasip2) declares an ed25519 key bound to its own build (`bind: "wasm"`), and a secp256k1 key (`marvii-evm`) that signs only EVM session operations whose EntryPoint 0.7 hash it computes itself; `evm-agent.mjs` drives it (`address`, `wrap <chain> <amount>`). OutLayer derives the key inside the enclave and signs only through host calls, so the module never sees it. The module builds the agent's message itself, for the action types the extension knows (Hyperliquid, EVM, Solana and Phoenix perps orders, the other chains, Seaport, Polymarket, Intents top-ups), with the deadline taken from the NEAR block's time; it never signs bytes it is handed. Each run is a NEAR transaction to `outlayer.testnet`, and `testnet-api.outlayer.ai/attestations/by-tx/<tx>` returns its TDX quote. `agent.mjs` holds no key: it asks the module to sign, then sends to the relayer and Hyperliquid.
 - **`names/`** and **`forwarder/`** give each account a name, e.g. `alice.marvii.testnet`. NEAR wallet apps and exchanges don't yet accept `0s…` accounts (NEP-616) as recipients; a name works everywhere.
   - `names/` is the registry, deployed at `marvii.testnet`. The account calls `register("alice")` itself, so only its passkey can claim a name for it, and the page puts this in the same tap that activates the account. One name per account; a name is never reassigned.
   - The registry creates `alice.marvii.testnet` with no keys, running `forwarder/` (shared global code, published once by hash), with the account as its only target. NEAR sent to the name is forwarded by the relayer within about 20 seconds (anyone may call `forward`); tokens sent with `ft_transfer_call` are forwarded at once, and with a plain `ft_transfer` by `forward_ft`.
   - The forwarder is written against near-sdk's low-level `env` without its macros, to keep the global code small (27 KB): publishing burns NEAR per byte.
-- **`devtool/`** handles deployment, a demo account and end-to-end runs.
+- **`devtool/`** handles deployment, a demo account and end-to-end runs. Upgradable wallet code (`near/NEXT.md` task 1): `publish-deployer`, `upgrade-wallet`, `wallet-code`, and `upgrade-e2e`, which runs only on a local sandbox.
+- **`wallet/`** is Marvii wallet v2, the first upgrade through the deployer: more passkeys, and adding or removing one waits a delay any passkey can cancel (`near/NEXT.md` task 2). Devtool's `keys-e2e` tests it on a sandbox.
+- **`timelock/`** owns the deployer instance before mainnet: every approval of new wallet code waits at least 2 days in public. Devtool: `timelock-create`, `upgrade-queue`, `upgrade-execute`, `timelock-e2e`.
+- **`scripts/repro-build.sh`** builds a contract reproducibly (cargo-near's pinned Docker image), so anyone can check an on-chain code hash against its source.
 
 ## Deployed on NEAR testnet
 
@@ -97,12 +101,14 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
 
 Requirements: Rust 1.97 with `wasm32-unknown-unknown`, Node 22, and a funded NEAR testnet account for the relayer.
 
-1. **Test the contracts.** Expect 135 extension tests, 42 core tests, 6 registry tests and 8 forwarder tests to pass:
+1. **Test the contracts.** Expect 143 extension tests, 46 core tests, 6 registry tests, 8 forwarder tests, 6 wallet tests and 8 time-lock tests to pass:
    ```sh
    cd extension && cargo test
    cd ../core && cargo test
    cd ../names && cargo test
    cd ../forwarder && cargo test
+   cd ../wallet && cargo test
+   cd ../timelock && cargo test
    ```
 2. **Start the relayer** against the deployed contracts. Put the relayer account's key in the environment, never in a file in the repo:
    ```sh
@@ -112,12 +118,12 @@ Requirements: Rust 1.97 with `wasm32-unknown-unknown`, Node 22, and a funded NEA
    MARVII_NEAR_WALLET_CODE_HASH=909f39dd861604db7f75eafad948b6cf288ffc81db1fb59177030f227721c98e \
    cargo run
    ```
-   You should see `relayer on 127.0.0.1:8787`. `GET /config` returns the extension and code hash.
+   You should see `relayer on 127.0.0.1:8787`. `GET /config` returns the extension and code hash. For EVM agents, also set `ZERODEV_PROJECT_ID` (and `ZERODEV_PROJECT_ID_<chain id>` for a chain with its own project).
 3. **Start the page:**
    ```sh
    cd web && npm install && npm run dev
    ```
-   Then open http://localhost:5173.
+   Then open http://localhost:5173. For EVM agents, build with `VITE_VENUE_POLICY` (the policy's address, the same on every chain) and `VITE_TEE_EVM_SIGNER` (the module's `marvii-evm` address); without them the page leaves EVM agents off.
    - Create with a passkey, then tap once more to activate. Expect a tile per chain under Assets.
    - Open an agent's permission link, and approve it on the Confirm screen.
 4. **See any account read-only:** http://localhost:5173/?wallet=0s3465557e026f471c0e84898f799c8032f356c77a
@@ -170,7 +176,7 @@ npm install @replico-labs/marvii-sdk
 
 | `action.type` | Fields |
 |---|---|
-| `evm_tx` | `tx`: `chain_id`, `nonce`, `max_priority_fee_per_gas`, `max_fee_per_gas`, `gas_limit`, `to`, `value`, `data` (0x hex). Fee and value amounts are decimal strings. |
+| `evm_tx` | `tx`: `chain_id`, `nonce`, `max_priority_fee_per_gas`, `max_fee_per_gas`, `gas_limit`, `to`, `value`, `data` (0x hex). Fee and value amounts are decimal strings. Only transfers to listed recipients. |
 | `near_call` | `receiver_id`, `method`, `args` (JSON text), `deposit` (yoctoNEAR, decimal string) |
 | `hl_order` | `asset`, `is_buy`, `price`, `size`, `reduce_only`, `tif` (`Gtc`, `Ioc` or `Alo`), `nonce` (now, in milliseconds) |
 | `hl_cancel` | `asset`, `oid`, `nonce` |
@@ -179,7 +185,9 @@ npm install @replico-labs/marvii-sdk
 | `sol_tx` | `recent_blockhash`, `instructions` (`program`, `accounts`, `data` hex), and the account's own token accounts, Kamino obligations and Phoenix trader accounts it uses (`atas`, `obligations`, `traders`) |
 | `phoenix_order` | `sub`, `bump`, `recent_blockhash`, `instructions`: Phoenix perps orders signed by the account's trading key for that subaccount |
 | `tron_tx`, `ton_tx`, `xrpl_tx`, `stellar_tx` | `tx`: typed fields for that chain (transfers, contract calls, offers, AMM, NFTs, staking); the extension builds the transaction |
-| `seaport_order`, `polymarket_order` | `order`: the order's fields; the extension builds the EIP-712 hash |
+| `opinion_order` | `order`: the order's fields, with maker the grant's Opinion Safe, signer the account and `signature_type` 2; the extension builds the EIP-712 hash |
+| `opinion_safe_tx` | `call` (`approve_usdt`, `approve_shares`, `pay_back` to a listed recipient, or `redeem`), `safe_tx_gas`, `nonce`: a Safe transaction of the grant's Opinion Safe, which the extension builds (plain call, no value, no gas refund); Opinion submits it |
+| `opinion_api_key` | `action` (`create`, `get` or `delete`) and `timestamp` (Unix seconds, within 5 minutes): Opinion's `OpinionApiKeyAuth` message |
 | `intents_deposit` | `quote` and `signature` from 1Click, and `action`: the transfer to the quote's deposit address |
 
 The SDK has a builder for each (`evmTx`, `solTx`, `phoenixOrder`, …).

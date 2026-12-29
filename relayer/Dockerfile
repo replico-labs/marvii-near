@@ -17,5 +17,7 @@ EXPOSE 8787
 # Secrets come from the platform's environment, never the image:
 # MARVII_RELAYER_SECRET_KEY, plus the public MARVII_RELAYER_ACCOUNT,
 # MARVII_NEAR_EXTENSION, MARVII_NEAR_KNOWN_EXTENSIONS,
-# MARVII_NEAR_WALLET_CODE_HASH and MARVII_PAGE_ORIGIN.
+# MARVII_NEAR_WALLET_CODE_HASH and MARVII_PAGE_ORIGIN; for EVM agents the
+# secret ZERODEV_PROJECT_ID (and ZERODEV_PROJECT_ID_<chain id>) and the
+# optional MARVII_EVM_SPONSOR_HOUR.
 CMD ["marvii-near-relayer"]

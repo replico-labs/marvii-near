@@ -9,7 +9,7 @@ use crate::xrpl;
 use crate::stellar;
 use crate::tron;
 use crate::ton;
-use near_sdk::{AccountId, NearToken, json_types::U128, near};
+use near_sdk::{AccountId, NearToken, json_types::{U128, U64}, near};
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -36,6 +36,58 @@ pub struct EvmVenue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HlMarket {
     pub asset: u32,
+    pub max_leverage: u32,
+}
+
+/// Opinion (opinion.rs): the account's Opinion trading wallet, a Safe 1.3.0
+/// owned by the account's EVM key (`evm_self`). The extension can only sign
+/// as that owner, so a Safe the account doesn't own gets nothing usable;
+/// what matters is the smart account's grant to pay it, so that page must
+/// check its owners and threshold on BNB Chain (not built yet).
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpinionGrant {
+    pub safe: String,
+}
+
+/// Aster perps (aster.rs): the agent wallet's EVM address (Chain Signatures
+/// path `aster`, as the passkey saw it) and the markets it may trade.
+/// Orders count against the `aster:usd` cap.
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AsterGrant {
+    pub agent: String,
+    pub markets: Vec<AsterMarket>,
+}
+
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AsterMarket {
+    /// As Aster writes it, e.g. BTCUSDT.
+    pub symbol: String,
+    pub max_leverage: u32,
+}
+
+/// Synthetix perps on Ethereum (synthetix.rs): the account's Synthetix owner
+/// (its smart account, where withdrawals go), the manager and trading keys
+/// (Chain Signatures paths `synthetix` and `synthetix-trade`, as the passkey
+/// saw them), the sub-account they act on and the markets the trading key
+/// may trade. Orders count against the `synthetix:usd` cap.
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SynthetixGrant {
+    pub owner: String,
+    pub manager: String,
+    pub trader: String,
+    pub sub_account_id: U64,
+    pub markets: Vec<SynthetixMarket>,
+}
+
+#[near(serializers = [borsh, json])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SynthetixMarket {
+    /// As Synthetix writes it, e.g. BTC-USDT.
+    pub symbol: String,
     pub max_leverage: u32,
 }
 
@@ -230,12 +282,12 @@ pub struct Grant {
     #[serde(default)]
     pub hl_markets: Vec<HlMarket>,
     /// The account's own EVM address (from Chain Signatures, path `evm`),
-    /// as the passkey saw it. Venue calls with a known layout (Aave supply,
-    /// withdraw, repay; Uniswap swaps) must send their result here.
+    /// as the passkey saw it: the owner of its Opinion Safe and the master
+    /// wallet of its Aster agent.
     #[serde(default)]
     pub evm_self: Option<String>,
-    /// Seaport listings: the lowest price (wei, to the account) the agent
-    /// may list an NFT at. Zero: no listing.
+    /// Was the floor for Seaport listings, which moved to the smart account
+    /// (28 December 2026). Kept so stored sessions still decode; must be 0.
     #[serde(default)]
     pub evm_nft_floor: U128,
     /// Payment-only chains the agent may pay on.
@@ -252,6 +304,12 @@ pub struct Grant {
     pub tron: Option<TronGrant>,
     #[serde(default)]
     pub ton: Option<TonGrant>,
+    #[serde(default)]
+    pub aster: Option<AsterGrant>,
+    #[serde(default)]
+    pub synthetix: Option<SynthetixGrant>,
+    #[serde(default)]
+    pub opinion: Option<OpinionGrant>,
 }
 
 #[near(serializers = [borsh, json])]
@@ -335,14 +393,55 @@ pub enum Action {
     TronTx { tx: tron::TronTx },
     /// A TON wallet message from typed messages.
     TonTx { tx: ton::TonTx },
-    /// A Seaport listing for the account's EVM key to sign (EIP-712).
-    SeaportOrder { order: crate::seaport::SeaportOrder },
     /// A NEAR Intents top-up: 1Click's signed quote (the exact JSON it
     /// signed, and its signature) and the transfer to the quote's deposit
     /// address (intents.rs).
     IntentsDeposit { quote: String, signature: String, action: Box<Action> },
-    /// A Polymarket order for the account's EVM key to sign (EIP-712).
-    PolymarketOrder { order: crate::polymarket::PmOrder },
+    /// An Opinion order (BNB Chain) for the account's EVM key to sign
+    /// (EIP-712), made by the account's Opinion Safe.
+    OpinionOrder { order: crate::ctf_order::PmOrder },
+    /// A Safe transaction of the account's Opinion Safe, built by the
+    /// extension from `call`; Opinion submits it.
+    OpinionSafeTx { call: crate::opinion::SafeCall, safe_tx_gas: u64, nonce: u64 },
+    /// Opinion's API-key request (`create`, `get` or `delete`), signed by
+    /// the account's EVM key.
+    OpinionApiKey { action: String, timestamp: String },
+    /// An Aster limit order, signed by the agent (aster.rs). `nonce` in
+    /// microseconds; `price` and `quantity` as plain decimals.
+    AsterOrder { symbol: String, is_buy: bool, tif: String, quantity: String, price: String, reduce_only: bool, nonce: u64 },
+    /// Cancels an Aster order by its ID.
+    AsterCancel { symbol: String, order_id: u64, nonce: u64 },
+    /// Sets the leverage on an Aster market.
+    AsterLeverage { symbol: String, leverage: u32, nonce: u64 },
+    /// The master wallet's approval of the grant's Aster agent.
+    AsterApproveAgent { agent_name: String, expired_ms: u64, nonce: u64 },
+    /// A Synthetix limit order, signed by the trading key (synthetix.rs).
+    /// `price` and `quantity` as plain decimals; `expires_after` in Unix
+    /// seconds.
+    SynthetixOrder {
+        symbol: String,
+        is_buy: bool,
+        order_type: String,
+        quantity: String,
+        price: String,
+        reduce_only: bool,
+        #[serde(default)]
+        client_order_id: String,
+        nonce: u64,
+        expires_after: u64,
+    },
+    /// Cancels Synthetix orders by ID.
+    SynthetixCancel { order_ids: Vec<u64>, nonce: u64, expires_after: u64 },
+    /// Cancels every order on the named markets.
+    SynthetixCancelAll { symbols: Vec<String>, nonce: u64, expires_after: u64 },
+    /// Sets the leverage on a Synthetix market.
+    SynthetixLeverage { symbol: String, leverage: u32, nonce: u64, expires_after: u64 },
+    /// The manager's withdrawal of collateral to the owner.
+    SynthetixWithdraw { symbol: String, amount: String, nonce: u64, expires_after: u64 },
+    /// The manager's grant of trading rights to the trading key.
+    SynthetixAddTrader { expires_at_ms: u64, nonce: u64, expires_after: u64 },
+    /// The manager's removal of the trading key.
+    SynthetixRemoveTrader { nonce: u64, expires_after: u64 },
     SolTx {
         recent_blockhash: String,
         instructions: Vec<SolIx>,
@@ -518,16 +617,21 @@ pub fn validate_grant(
     for v in &g.near_venues {
         forbidden_receiver(&v.receiver_id, wallet, extension, signer)?;
     }
-    for v in &g.evm_venues {
-        evm::parse_address(&v.to)?;
-        let sel = evm::parse_hex(&v.selector)?;
-        if sel.len() != 4 {
-            return Err("selector must be 4 bytes");
+    // EVM venues are the smart account's, checked on-chain (contracts/).
+    // What needs the account's ordinary key has its own section (Opinion,
+    // Aster, Synthetix).
+    if !g.evm_venues.is_empty() {
+        return Err("EVM venues are the smart account's");
+    }
+    if let Some(o) = &g.opinion {
+        let safe = evm::parse_address(&o.safe)?;
+        let me = evm::parse_address(g.evm_self.as_deref().ok_or("Opinion needs the account's EVM address")?)?;
+        if safe == me || safe == [0; 20] {
+            return Err("the Opinion Safe can't be the account itself");
         }
-        // Token movements go through the caps and recipient lists, not venues.
-        if sel == evm::SEL_TRANSFER || sel == evm::SEL_APPROVE {
-            return Err("transfer and approve can't be venues; use caps and recipients");
-        }
+    }
+    if g.evm_nft_floor.0 != 0 {
+        return Err("Seaport listings moved to the smart account");
     }
     for r in &g.evm_recipients {
         let (chain, addr) = r.split_once(':').ok_or("evm recipient must be <chain id>:<address>")?;
@@ -658,6 +762,25 @@ pub fn validate_grant(
             return Err("a Hyperliquid market is listed twice");
         }
     }
+    if let Some(x) = &g.synthetix {
+        let owner = evm::parse_address(&x.owner)?;
+        let manager = evm::parse_address(&x.manager)?;
+        let trader = evm::parse_address(&x.trader)?;
+        if owner == manager || owner == trader || manager == trader {
+            return Err("Synthetix owner, manager and trading key must differ");
+        }
+        if x.markets.is_empty() || x.markets.len() > 16 {
+            return Err("a Synthetix grant names 1 to 16 markets");
+        }
+        for (i, m) in x.markets.iter().enumerate() {
+            if !crate::synthetix::symbol_ok(&m.symbol) || x.markets[..i].iter().any(|o| o.symbol == m.symbol) {
+                return Err("bad or repeated Synthetix market");
+            }
+            if m.max_leverage == 0 || m.max_leverage > 100 {
+                return Err("Synthetix leverage must be 1 to 100");
+            }
+        }
+    }
     for c in &g.caps {
         // Solana mints are base58, which is case-sensitive.
         if !c.asset.starts_with("spl:") && !c.asset.starts_with("xrpl:") && !c.asset.starts_with("stellar:") && !c.asset.starts_with("trc20:") && !c.asset.starts_with("borrow:tron:") && !c.asset.starts_with("jetton:") && !c.asset.starts_with("soroban:") && !c.asset.starts_with("borrow:stellar:") && !c.asset.starts_with("borrow:solana:") && !c.asset.starts_with("phoenix:") && c.asset != c.asset.to_lowercase() {
@@ -775,46 +898,10 @@ pub fn check(
                     }
                     spends.push((format!("evm:{chain}:{to}"), amount));
                 }
-                Decoded::Approve { spender, amount } => {
-                    if t.value > 0 {
-                        return Err("approve with value");
-                    }
-                    let sp = evm::fmt_address(&spender);
-                    // Approve only a venue, and count the whole allowance as spent.
-                    if !queued && !g.evm_venues.iter().any(|v| v.chain_id == chain && v.to.to_lowercase() == sp) {
-                        return Err("spender is not a venue");
-                    }
-                    spends.push((format!("evm:{chain}:{to}"), amount));
-                }
-                Decoded::Call { selector } => {
-                    let sel = format!("0x{}", hex::encode(selector));
-                    if !queued && !g.evm_venues.iter().any(|v| v.chain_id == chain && v.to.to_lowercase() == to && v.selector.to_lowercase() == sel) {
-                        return Err("not an allowed venue");
-                    }
-                    // setApprovalForAll hands every NFT of the collection to
-                    // the operator: only to a venue (Seaport), queued or not.
-                    if selector == evm::SEL_SET_APPROVAL_FOR_ALL {
-                        if t.value > 0 || t.data.len() != 4 + 64 || word_u128_ok(&t.data[36..68]) > 1 {
-                            return Err("bad setApprovalForAll");
-                        }
-                        let op = evm::fmt_address(&evm::word_address(&t.data[4..36])?);
-                        if !g.evm_venues.iter().any(|v| v.chain_id == chain && v.to.to_lowercase() == op) {
-                            return Err("operator is not a venue");
-                        }
-                    }
-                    // Where a venue call's result goes, for layouts we know:
-                    // always the account itself, queued or not.
-                    if let Some(b) = evm::beneficiary(&t.data)? {
-                        let own = g.evm_self.as_deref().ok_or("this grant doesn't name the account's EVM address")?;
-                        if b != evm::parse_address(own)? {
-                            return Err("venue call sends the result to someone else");
-                        }
-                    }
-                    // Borrowing counts against its own cap: `borrow:evm:<chain>:<token>`.
-                    if let Some((asset, amount)) = evm::aave_borrow(&t.data)? {
-                        spends.push((format!("borrow:evm:{chain}:{}", evm::fmt_address(&asset)), amount));
-                    }
-                }
+                // Opinion's approvals are its Safe's (opinion.rs); the
+                // account's own key approves nothing and calls nothing.
+                Decoded::Approve { .. } => return Err("spender is not a venue"),
+                Decoded::Call { .. } => return Err("not an allowed venue"),
             }
             Plan { kind: Kind::Evm { path: EVM_PATH.to_string(), hash: t.signing_hash() }, spends }
         }
@@ -930,16 +1017,46 @@ pub fn check(
             let (_, id, spends) = tron::check(t, tx, queued)?;
             Plan { kind: Kind::Evm { path: "tron".into(), hash: id }, spends }
         }
-        Action::PolymarketOrder { order } => {
+        Action::OpinionOrder { order } => {
             if queued {
                 return Err("orders can't be queued");
             }
-            let (hash, spends) = crate::polymarket::check(g, order, now / 1000)?;
+            let (hash, spends) = crate::opinion::check(g, order, now / 1000)?;
             Plan { kind: Kind::Evm { path: EVM_PATH.to_string(), hash }, spends }
         }
-        Action::SeaportOrder { order } => {
-            let (hash, spends) = crate::seaport::check(g, order, queued)?;
+        Action::OpinionSafeTx { call, safe_tx_gas, nonce } => {
+            if queued {
+                return Err("Opinion Safe transactions can't be queued");
+            }
+            let (hash, spends) = crate::opinion::safe_tx(g, call, *safe_tx_gas, *nonce)?;
             Plan { kind: Kind::Evm { path: EVM_PATH.to_string(), hash }, spends }
+        }
+        Action::OpinionApiKey { action: what, timestamp } => {
+            if queued {
+                return Err("API-key requests can't be queued");
+            }
+            let hash = crate::opinion::api_key(g, what, timestamp, now / 1000)?;
+            Plan { kind: Kind::Evm { path: EVM_PATH.to_string(), hash }, spends: vec![] }
+        }
+        Action::AsterOrder { .. } | Action::AsterCancel { .. } | Action::AsterLeverage { .. } | Action::AsterApproveAgent { .. } => {
+            if queued {
+                return Err("Aster actions can't be queued");
+            }
+            let c = aster_check(g, action, now)?;
+            Plan { kind: Kind::Evm { path: c.path.to_string(), hash: c.hash }, spends: c.spends }
+        }
+        Action::SynthetixOrder { .. }
+        | Action::SynthetixCancel { .. }
+        | Action::SynthetixCancelAll { .. }
+        | Action::SynthetixLeverage { .. }
+        | Action::SynthetixWithdraw { .. }
+        | Action::SynthetixAddTrader { .. }
+        | Action::SynthetixRemoveTrader { .. } => {
+            if queued {
+                return Err("Synthetix actions can't be queued");
+            }
+            let c = synthetix_check(g, action, now)?;
+            Plan { kind: Kind::Evm { path: c.path.to_string(), hash: c.hash }, spends: c.spends }
         }
         Action::TonTx { tx } => {
             let t = g.ton.as_ref().ok_or("TON not allowed")?;
@@ -1021,6 +1138,42 @@ fn within_caps(s: &Session, g: &Grant, plan: &Plan, now: u64) -> Result<(), &'st
         }
     }
     Ok(())
+}
+
+/// A Synthetix action's digest, signing key and spend, if the grant allows it.
+pub fn synthetix_check(g: &Grant, action: &Action, now: u64) -> Result<crate::synthetix::Checked, &'static str> {
+    use crate::synthetix as snx;
+    let x = g.synthetix.as_ref().ok_or("Synthetix not allowed")?;
+    match action {
+        Action::SynthetixOrder { symbol, is_buy, order_type, quantity, price, reduce_only, client_order_id, nonce, expires_after } => {
+            snx::order(x, symbol, *is_buy, order_type, quantity, price, *reduce_only, client_order_id, *nonce, *expires_after, now)
+        }
+        Action::SynthetixCancel { order_ids, nonce, expires_after } => snx::cancel(x, order_ids, *nonce, *expires_after, now),
+        Action::SynthetixCancelAll { symbols, nonce, expires_after } => snx::cancel_all(x, symbols, *nonce, *expires_after, now),
+        Action::SynthetixLeverage { symbol, leverage, nonce, expires_after } => {
+            snx::leverage(x, symbol, *leverage, *nonce, *expires_after, now)
+        }
+        Action::SynthetixWithdraw { symbol, amount, nonce, expires_after } => snx::withdraw(x, symbol, amount, *nonce, *expires_after, now),
+        Action::SynthetixAddTrader { expires_at_ms, nonce, expires_after } => snx::add_trader(x, *expires_at_ms, *nonce, *expires_after, now),
+        Action::SynthetixRemoveTrader { nonce, expires_after } => snx::remove_trader(x, *nonce, *expires_after, now),
+        _ => Err("not a Synthetix action"),
+    }
+}
+
+/// An Aster action's signed string, digest and spend, if the grant allows it.
+pub fn aster_check(g: &Grant, action: &Action, now: u64) -> Result<crate::aster::Checked, &'static str> {
+    let a = g.aster.as_ref().ok_or("Aster not allowed")?;
+    match action {
+        Action::AsterOrder { symbol, is_buy, tif, quantity, price, reduce_only, nonce } => {
+            crate::aster::order(a, symbol, *is_buy, tif, quantity, price, *reduce_only, *nonce, now)
+        }
+        Action::AsterCancel { symbol, order_id, nonce } => crate::aster::cancel(a, symbol, *order_id, *nonce, now),
+        Action::AsterLeverage { symbol, leverage, nonce } => crate::aster::leverage(a, symbol, *leverage, *nonce, now),
+        Action::AsterApproveAgent { agent_name, expired_ms, nonce } => {
+            crate::aster::approve_agent(a, g.evm_self.as_deref(), agent_name, *expired_ms, *nonce, now)
+        }
+        _ => Err("not an Aster action"),
+    }
 }
 
 /// A Hyperliquid action's encoding and spend, if the grant allows it.
@@ -1237,7 +1390,3 @@ pub fn phoenix_order_message(sg: &SolGrant, sub: u8, bump: u8, blockhash: &str, 
     Ok((msg, spends))
 }
 
-/// A word's value, or u128::MAX if it doesn't fit.
-fn word_u128_ok(w: &[u8]) -> u128 {
-    evm::word_u128(w).unwrap_or(u128::MAX)
-}

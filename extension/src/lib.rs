@@ -28,10 +28,12 @@ pub mod stellar;
 pub mod tron;
 pub mod ton;
 pub mod ton_cell;
-pub mod seaport;
 pub mod intents;
 pub mod cardano;
-pub mod polymarket;
+pub mod aster;
+pub mod synthetix;
+pub mod opinion;
+pub mod ctf_order;
 pub mod perps;
 pub mod rules;
 

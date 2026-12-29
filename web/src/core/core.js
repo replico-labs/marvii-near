@@ -817,6 +817,33 @@ export function extension_move_message(chain_id, wallet, nonce, created_at_secs,
 }
 
 /**
+ * A wallet's first passkey from its `w_public_key` view (`p256:<base58>`),
+ * as compressed hex.
+ * @param {string} display
+ * @returns {string}
+ */
+export function first_key_hex(display) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(display, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.first_key_hex(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * The exact `spotSend` action Hyperliquid receives (its nonce must equal `time`).
  * @param {string} amount
  * @param {bigint} time
@@ -929,6 +956,37 @@ export function hl_transfer_hash(amount, to_perp, nonce) {
         return getStringFromWasm0(ptr4, len4);
     } finally {
         wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
+ * A wallet v2 key message (`near/wallet`, `KeyMessage`), as JSON:
+ * `{chain_id, signer_id, nonce, expires_at_ms, action}` where `action` is
+ * `{type: "propose", change: {type: "add" | "remove", key}}` or
+ * `{type: "cancel", id}`. Returns the 32 bytes the passkey signs:
+ * `SHA-256("MARVII_WALLET_KEYS/V1" || borsh(msg))`. The borsh bytes are
+ * written out here by hand; a shared vector checks them against the wallet.
+ * @param {string} msg_json
+ * @returns {string}
+ */
+export function key_message_hash(msg_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(msg_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.key_message_hash(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -1391,6 +1449,24 @@ export function owner_hl_transfer_message(chain_id, wallet, nonce, created_at_se
     } finally {
         wasm.__wbindgen_free(deferred10_0, deferred10_1, 1);
     }
+}
+
+/**
+ * The passkey a proof names (wallet v2: `"key"`, compressed hex), if any.
+ * A proof that names none was made by the wallet's first passkey.
+ * @param {string} proof
+ * @returns {string | undefined}
+ */
+export function proof_key(proof) {
+    const ptr0 = passStringToWasm0(proof, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.proof_key(ptr0, len0);
+    let v2;
+    if (ret[0] !== 0) {
+        v2 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v2;
 }
 
 /**
@@ -1950,18 +2026,19 @@ export function verify_proof(public_key_hex, msg_json, proof) {
 
 /**
  * The wallet's account ID (`0s…`), known before it exists on-chain.
- * @param {string} code_hash_hex
+ * `code` is a code hash (hex) or our deployer instance's account (`code_id`).
+ * @param {string} code
  * @param {string} public_key_hex
  * @param {string} extension
  * @returns {string}
  */
-export function wallet_account_id(code_hash_hex, public_key_hex, extension) {
+export function wallet_account_id(code, public_key_hex, extension) {
     let deferred5_0;
     let deferred5_1;
     try {
         let ptr0, len0, ptr1, len1, ptr2, len2;
         try {
-            ptr0 = passStringToWasm0(code_hash_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            ptr0 = passStringToWasm0(code, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len0 = WASM_VECTOR_LEN;
             ptr1 = passStringToWasm0(public_key_hex, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len1 = WASM_VECTOR_LEN;

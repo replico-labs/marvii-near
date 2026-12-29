@@ -2,11 +2,12 @@
   "display": {
     "name": "Marvii agent key"
   },
-  "operations": ["public_key", "sign"],
+  "operations": ["public_key", "sign", "evm_address", "sign_user_op"],
   "capabilities": {
     "network": []
   },
   "signing_keys": [
-    {"path": "marvii-agent", "type": "ed25519", "bind": "wasm"}
+    {"path": "marvii-agent", "type": "ed25519", "bind": "wasm"},
+    {"path": "marvii-evm", "type": "secp256k1", "bind": "wasm"}
   ]
 }
