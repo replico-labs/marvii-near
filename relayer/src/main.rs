@@ -53,6 +53,7 @@ use tower_http::cors::CorsLayer;
 mod chains;
 mod evm;
 mod limits;
+mod solana;
 mod tokens;
 
 fn env_or(k: &str, d: &str) -> String {
@@ -198,6 +199,8 @@ async fn main() -> Result<()> {
     let router = Router::new()
         .route("/config", get(config))
         .route("/evm/{chain_id}/rpc", post(evm::rpc))
+        .route("/solana/payer", get(solana::payer))
+        .route("/solana/relay", post(solana::relay))
         .route("/wallet/relay", post(relay))
         .route("/wallet/fund", post(fund))
         .route("/wallet/keys", post(keys_execute))

@@ -3798,11 +3798,15 @@ let evmCardList: (Record<string, unknown> & { live: boolean })[] = [];
 let evmCardsSeen = '';
 function refreshEvmCards() {
   const ctx = evmCtx();
-  // Only load the EVM side (it brings viem) when this browser granted an EVM agent.
-  if (!ctx || (localStorage.getItem(`marvii.smart.sessions.${wallet}`) ?? '[]') === '[]') return;
-  import('./smart-ui')
-    .then((m) => m.evmCards(ctx))
-    .then((cards) => {
+  // Only load the EVM or Solana side when this browser granted an agent there.
+  const has = (k: string) => (localStorage.getItem(`${k}.${wallet}`) ?? '[]') !== '[]';
+  if (!ctx || (!has('marvii.smart.sessions') && !has('marvii.sol.agents'))) return;
+  Promise.all([
+    has('marvii.smart.sessions') ? import('./smart-ui').then((m) => m.evmCards(ctx)).catch(() => []) : [],
+    has('marvii.sol.agents') ? import('./solana-ui').then((m) => m.solCards(ctx)).catch(() => []) : [],
+  ])
+    .then(([evm, sol]) => {
+      const cards = [...evm, ...sol].sort((a, b) => b.at - a.at);
       const seen = JSON.stringify(cards);
       if (seen === evmCardsSeen) return;
       evmCardsSeen = seen;
@@ -3817,6 +3821,12 @@ function evmRevokeButtons(root: ParentNode) {
     b.onclick = (e) => {
       e.preventDefault();
       if (ctx) import('./smart-ui').then((m) => m.revokeEvm(ctx, b.dataset.evmRevoke!)).then(refreshEvmCards).catch(() => {});
+    };
+  });
+  root.querySelectorAll<HTMLElement>('[data-sol-revoke]').forEach((b) => {
+    b.onclick = (e) => {
+      e.preventDefault();
+      if (ctx) import('./solana-ui').then((m) => m.revokeSol(ctx, b.dataset.solRevoke!)).then(refreshEvmCards).catch(() => {});
     };
   });
 }
@@ -3875,6 +3885,13 @@ function renderAgent() {
   const el = document.getElementById('agent-detail');
   if (!el) return;
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const solRef = q.get('sol');
+  if (solRef) {
+    const ctx = evmCtx();
+    if (ctx) import('./solana-ui').then((m) => m.drawSolAgent(ctx, el, solRef)).catch(() => {});
+    else el.innerHTML = `${navHead('#/agents', 'Agent')}<p class="muted">Sign in with your passkey to see this agent.</p>`;
+    return;
+  }
   const evm = q.get('evm');
   if (evm) {
     const ctx = evmCtx();
@@ -3924,7 +3941,7 @@ function renderAgent() {
 
 /** Where the agent being added by hand acts: Hyperliquid and payments (the
  *  extension's grant), or one EVM chain (the account's on-chain rules). */
-let handPlace: 'near' | number = 'near';
+let handPlace: 'near' | 'solana' | number = 'near';
 
 /** The page's helpers the EVM side needs, or null when no passkey is signed in. */
 function evmCtx() {
@@ -3939,7 +3956,11 @@ function evmCtx() {
 function drawHand() {
   const box = document.getElementById('perm-hand-screen');
   if (!box) return;
-  const places = [{ label: 'Hyperliquid and payments', on: handPlace === 'near', attr: 'data-place="near"' }, ...PU.EVM_CHAINS.map((c) => ({ label: esc(c.name), on: handPlace === c.id, attr: `data-place="${c.id}"` }))];
+  const places = [
+    { label: 'Hyperliquid and payments', on: handPlace === 'near', attr: 'data-place="near"' },
+    { label: 'Solana', on: handPlace === 'solana', attr: 'data-place="solana"' },
+    ...PU.EVM_CHAINS.map((c) => ({ label: esc(c.name), on: handPlace === c.id, attr: `data-place="${c.id}"` })),
+  ];
   box.innerHTML = `${UI.head('New permission', '#/perm-new')}
 ${PU.lead('Give an agent limited access by its key. Every rule here is checked on-chain, and you can revoke it any time.')}
 ${PU.chips(places)}
@@ -3947,11 +3968,21 @@ ${PU.chips(places)}
 <div class="status page-status" style="text-align: center; margin: 10px 0 28px"></div>`;
   box.querySelectorAll<HTMLElement>('[data-place]').forEach((b) => {
     b.onclick = () => {
-      handPlace = b.dataset.place === 'near' ? 'near' : Number(b.dataset.place);
+      const p = b.dataset.place;
+      handPlace = p === 'near' || p === 'solana' ? p : Number(p);
       drawHand();
     };
   });
   const body = document.getElementById('hand-body')!;
+  if (handPlace === 'solana') {
+    const ctx = evmCtx();
+    if (!ctx) {
+      body.innerHTML = PU.note('Sign in with your passkey to add an agent.', false);
+      return;
+    }
+    import('./solana-ui').then((m) => m.drawSolNew(ctx, body)).catch((e) => status(String(e?.message ?? e), 'error'));
+    return;
+  }
   if (handPlace !== 'near') {
     const ctx = evmCtx();
     if (!ctx) {

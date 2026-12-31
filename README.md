@@ -81,6 +81,7 @@ Next tasks (upgradable wallet code, key changes, post-quantum signatures) are in
   - the EVM transaction decoding and hash, sharing the extension's `evm.rs` source
 - **`relayer/`** pays gas and nothing else. It only relays for wallets built from our code, and checks the passkey's proof before spending gas. Everything it forwards is checked again on-chain.
   - `POST /evm/{chain}/rpc` forwards EVM account operations (EntryPoint 0.7 only) to ZeroDev's bundler and paymaster, with a cap on sponsorships per hour (`MARVII_EVM_SPONSOR_HOUR`, default 300). The ZeroDev project ID stays on the relayer, never in the page.
+  - `GET /solana/payer` and `POST /solana/relay` pay Solana fees for the passkey's Swig wallet (agents on Solana). The relayer signs only legacy messages that call Swig (create, add, remove, SignV2) and the secp256r1 precompile, as the payer account and never inside a wallet call, and simulates before sending; capped per hour (`MARVII_SOLANA_HOUR`, default 200). Needs `MARVII_SOLANA_PAYER_KEY` (the fee payer's 32-byte seed, hex, holding devnet SOL); `MARVII_SOLANA_RPC` defaults to devnet.
 - **`web/`** is the page:
   - create with a passkey
   - Bottom tabs: Assets, Swap, Permissions and Protean, plus a round Search button
