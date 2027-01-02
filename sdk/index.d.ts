@@ -82,8 +82,7 @@ export declare class MarviiAgent {
 
 export declare function nearCall(receiverId: string, method: string, args?: object, deposit?: string | bigint): Action;
 export declare function evmTx(tx: object): Action;
-export declare function solTx(o: { recentBlockhash: string; instructions: object[]; atas?: object[]; obligations?: object[]; traders?: { sub: number; bump: number }[] }): Action;
-export declare function phoenixOrder(o: { sub: number; bump: number; recentBlockhash: string; instructions: object[] }): Action;
+export declare function solTx(o: { recentBlockhash: string; instructions: object[]; atas?: object[] }): Action;
 export declare function tonTx(tx: object): Action;
 export declare function tronTx(tx: object): Action;
 export declare function stellarTx(tx: object): Action;

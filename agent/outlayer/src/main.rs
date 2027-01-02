@@ -60,8 +60,8 @@ pub enum HlAction {
 
 /// The extension's action types (`rules::Action`); any other is refused.
 const ACTION_TYPES: [&str; 11] = ["near_call", "evm_tx", "hl_order", "hl_cancel", "hl_leverage", "utxo_pay", "xrpl_tx", "stellar_tx", "tron_tx", "ton_tx", "sol_tx"];
-const MORE_TYPES: [&str; 16] = [
-    "intents_deposit", "opinion_order", "opinion_safe_tx", "opinion_api_key", "phoenix_order",
+const MORE_TYPES: [&str; 19] = [
+    "intents_deposit", "opinion_order", "opinion_safe_tx", "opinion_api_key", "olive_tx", "olive_sign_in", "world_tx", "magic_eden_tx",
     "aster_order", "aster_cancel", "aster_leverage", "aster_approve_agent",
     "synthetix_order", "synthetix_cancel", "synthetix_cancel_all", "synthetix_leverage",
     "synthetix_withdraw", "synthetix_add_trader", "synthetix_remove_trader",

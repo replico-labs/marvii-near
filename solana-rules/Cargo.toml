@@ -1,0 +1,20 @@
+[package]
+name = "marvii-rules"
+version = "0.1.0"
+edition = "2021"
+description = "Marvii's Solana rules: checks each agent call before Swig signs it"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = "0.9"
+pinocchio-system = "0.3"
+pinocchio-pubkey = "0.3"
+
+[build-dependencies]
+bs58 = "0.5"
+
+[workspace]

@@ -336,7 +336,6 @@ function capWords(asset: string, daily: string): string {
   if (coins[asset]) return `${esc(fmtUnits(BigInt(daily), coins[asset][0]))} ${coins[asset][1]}`;
   const evmCoin = asset.match(/^evm:(\d+)$/);
   if (evmCoin) return `${esc(fmtUnits(BigInt(daily), 18))} ${esc(EVM_CHAINS.find((c) => c.id === Number(evmCoin[1]))?.sym ?? 'ETH')} on ${esc(chainName(Number(evmCoin[1])))}`;
-  if (asset.startsWith('phoenix:')) return `${perpSize(asset.slice(8), daily)} traded on Phoenix perps`;
   if (asset === 'synthetix:usd') return `$${esc(fmtUnits(BigInt(daily), 6, 2))} of Synthetix orders`;
   if (asset === 'aster:usd') return `$${esc(fmtUnits(BigInt(daily), 6, 2))} of Aster orders`;
   if (asset === 'opinion:sell') return `sell up to ${esc(fmtUnits(BigInt(daily), 18, 2))} Opinion shares, at any price`;
@@ -345,8 +344,6 @@ function capWords(asset: string, daily: string): string {
   if (asset.startsWith('nft:')) return `${esc(daily)} NFT listing${daily === '1' ? '' : 's'} on ${esc(asset.slice(4).replace(/^evm:/, 'chain ').replace('solana', 'Solana'))}`;
   const be = asset.match(/^borrow:evm:(\d+):(0x[0-9a-fA-F]{40})$/);
   if (be) return `borrowing ${amount(Number(be[1]), be[2].toLowerCase(), daily).replace(/<\/?b>/g, '')} on ${esc(chainName(Number(be[1])))}`;
-  const bk = KNOWN_TOKENS[asset.replace(/^borrow:solana:/, 'spl:')];
-  if (asset.startsWith('borrow:solana:') && bk) return `borrowing ${esc(fmtUnits(BigInt(daily), bk[0]))} ${bk[1]}`;
   if (asset.startsWith('borrow:')) return `borrowing ${esc(daily)} units of ${esc(asset.split(':').slice(2).join(':'))} (${esc(asset.split(':')[1])})`;
   const known = KNOWN_TOKENS[asset];
   if (known) return `${esc(fmtUnits(BigInt(daily), known[0]))} ${known[1]}`;
@@ -2782,13 +2779,13 @@ const SOLANA_RPC = 'https://api.devnet.solana.com';
 
 /** Sends SOL: the passkey approves the exact message, the account's ed25519
  *  key signs it, and the page broadcasts it once the signature verifies. */
-function solSendForm() {
+function solSendForm(to = '') {
   const m = document.getElementById('modal')!;
   m.innerHTML = `
     <div class="backdrop"><form class="card sheet" id="send">
       <h2>Send on Solana</h2>
       <p class="small muted">Balance ${esc(solana.balance)} SOL</p>
-      <label>To <input name="to" required class="mono" placeholder="Solana address"></label>
+      <label>To <input name="to" required class="mono" placeholder="Solana address" value="${esc(to)}"></label>
       <label>Amount (SOL) <input name="amount" required inputmode="decimal" placeholder="0.0"></label>
       <div class="row end"><button type="button" class="secondary" id="cancel">Cancel</button><button class="primary">Review</button></div>
       <div id="status" class="status"></div>
@@ -3949,6 +3946,8 @@ function evmCtx() {
   return {
     wallet, pk, relayer: RELAYER, esc, tint: nameTint, status, busy, success, grantView, confirmGrant,
     sign: (c: string) => signChallenge(pk!, c),
+    /** Opens the Solana Send form, addressed to `to` (agents' Solana account). */
+    fundSolana: (to: string) => solSendForm(to),
   };
 }
 
@@ -4146,12 +4145,9 @@ const PROTOCOLS: Protocol[] = [
   { id: 'ref', name: 'Ref Finance', chain: 'NEAR', about: 'Token swaps on NEAR, only through the pools you allow.', access: (g) => nearAt(g, (v) => /ref-finance/.test(v.receiver_id) || String(v.method).startsWith('pool:')), caps: capsByPrefix('near', 'nep141:') },
   { id: 'rhea', name: 'Rhea Lending', chain: 'NEAR', about: 'Lending on NEAR (formerly Burrow). Borrowing counts against its own limit.', access: (g) => nearAt(g, (v) => /burrow/.test(v.receiver_id)), caps: capsByPrefix('near', 'nep141:', 'borrow:near:') },
   { id: 'nearx', name: 'Stader NearX', chain: 'NEAR', about: 'Liquid staking: stake NEAR for NearX, unstake and withdraw.', access: (g) => nearAt(g, (v) => /nearx/.test(v.receiver_id)), caps: capsByPrefix('near', 'nep141:') },
-  { id: 'jupiter', name: 'Jupiter', chain: 'Solana', about: 'Token swaps across Solana; output to your account, no extra fee, slippage at most 3%.', access: (g) => solAt(g, 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'), caps: capsByPrefix('sol', 'spl:') },
-  { id: 'phoenix-perps', name: 'Phoenix perps', chain: 'Solana', about: 'Perpetual futures. Each agent trades its own subaccount with a key that can trade but never withdraw.', access: (g) => (g.sol?.perps?.length ? [perpsWords(g.sol.perps)] : []), caps: capsByPrefix('phoenix:', 'sol', 'spl:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v') },
-  { id: 'phoenix', name: 'Phoenix spot', chain: 'Solana', about: 'Order-book swaps; both sides settle in your own token accounts.', access: (g) => solAt(g, 'PhoeNiXZ8ByJGLkxNfZRnkUfjvmuYqLR89jjFHGqdXY'), caps: capsByPrefix('sol', 'spl:') },
-  { id: 'jito', name: 'Jito', chain: 'Solana', about: 'Liquid staking: SOL for JitoSOL.', access: (g) => solAt(g, 'SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy', 'DPoo15wWDqpPJJtS2MUZ49aRxqz5ZaaJCJP4z8bLuib'), caps: capsByPrefix('sol', 'spl:') },
-  { id: 'kamino', name: 'Kamino', chain: 'Solana', about: 'Lending on Solana. Borrowing counts against its own limit.', access: (g) => solAt(g, 'KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD'), caps: capsByPrefix('sol', 'spl:', 'borrow:solana:') },
-  { id: 'tensor', name: 'Tensor', chain: 'Solana', about: 'NFT listings and buys, never below the price floor you set.', access: (g) => [...solAt(g, 'TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp'), ...(g.sol?.nft_floor && g.sol.nft_floor !== '0' ? [`listings from ${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL`] : [])], caps: capsByPrefix('sol', 'nft:solana') },
+  { id: 'olive', name: 'Olive', chain: 'Solana', about: 'Buys options and sells them back, paid from and to your own USDC, never with collateral. The agent may sign in to Olive as your account.', access: (g) => solAt(g, 'xHLiWZQ6dPaw64JtygL1HkqPCRNBWKmmWwLUFv5PyKR', 'DmG4uXAhnyoZ2ufV29v4NEhWrAMzjL4AoKJbUZpWFjJq'), caps: capsByPrefix('sol', 'spl:') },
+  { id: 'magiceden', name: 'Magic Eden', chain: 'Solana', about: 'NFT listings, never below the price floor you set, and buys paid in SOL, with the NFT coming to your own account.', access: (g) => [...solAt(g, 'M2mx93ekt1fmXSVkTrUL9xVFHkmME8HTUi5Cyc5aF7K'), ...(g.sol?.nft_floor && g.sol.nft_floor !== '0' ? [`listings from ${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL`] : [])], caps: capsByPrefix('sol', 'nft:solana') },
+  { id: 'world', name: 'World', chain: 'Solana', about: 'Prediction-market trades paid in CASH, with the outcome tokens and every winning payout kept in your own account; no extra app fee.', access: (g) => solAt(g, 'prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM'), caps: capsByPrefix('sol', 'spl:') },
   { id: 'justlend', name: 'JustLend', chain: 'TRON', about: 'Lending on TRON, and liquid staking for sTRX.', access: (g) => [...tronAt(g, 'JustLend'), ...tronAt(g, 'sTRX')], caps: capsByPrefix('trx', 'trc20:', 'borrow:tron:') },
   { id: 'sunswap', name: 'SunSwap', chain: 'TRON', about: 'Token swaps on TRON; output to your account.', access: (g) => tronAt(g, 'SunSwap'), caps: capsByPrefix('trx', 'trc20:') },
   { id: 'tonstakers', name: 'Tonstakers', chain: 'TON', about: 'Liquid staking: TON for tsTON, and unstaking back to your account.', access: (g) => (g.ton?.lst ?? []).map((l: any) => `pool ${esc(short(l.pool))}`), caps: capsByPrefix('ton', 'jetton:') },
@@ -4176,8 +4172,8 @@ const dayText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 /** What each protocol lets an agent do, as a short phrase for the request card. */
 const PROTOCOL_VERBS: Record<string, string> = {
   opinion: 'Trade on Opinion',
-  ref: 'Swap on Ref', rhea: 'Lend and borrow on Rhea', nearx: 'Stake NEAR with NearX', jupiter: 'Swap on Jupiter', 'phoenix-perps': 'Trade perps on Phoenix',
-  phoenix: 'Swap on Phoenix', jito: 'Stake SOL with Jito', kamino: 'Lend and borrow on Kamino', tensor: 'Trade NFTs on Tensor', justlend: 'Lend and stake on JustLend',
+  ref: 'Swap on Ref', rhea: 'Lend and borrow on Rhea', nearx: 'Stake NEAR with NearX',
+  magiceden: 'Trade NFTs on Magic Eden', world: 'Trade prediction markets on World', olive: 'Trade options on Olive', justlend: 'Lend and stake on JustLend',
   sunswap: 'Swap on SunSwap', tonstakers: 'Stake TON with Tonstakers', evaa: 'Lend on EVAA', 'xrpl-dex': 'Trade on the XRP Ledger', 'stellar-dex': 'Trade on Stellar',
   blend: 'Lend and borrow on Blend', nfts: 'Send NFTs to saved addresses',
 };
@@ -4193,10 +4189,6 @@ function grantRules(g: any, only?: string): [string, string][] {
     if (p.id === 'payments' || !p.access(g).length) continue;
     if (p.id === 'hyperliquid') {
       for (const m of g.hl_markets ?? []) rows.push([`Trade ${hlName(m.asset)} on Hyperliquid`, `≤ ${m.max_leverage}x`]);
-      continue;
-    }
-    if (p.id === 'phoenix-perps') {
-      for (const d of g.sol.perps) for (const m of d.markets) rows.push([`Trade ${PERP_MARKETS[m.market]?.[0] ?? 'perps'}-PERP on Phoenix`, `≤ ${perpSize(m.market, m.max_base_lots).replace(/<[^>]+>/g, '')} an order`]);
       continue;
     }
     rows.push([PROTOCOL_VERBS[p.id] ?? p.name, p.chain === 'Other chains' ? '' : p.chain]);
@@ -4291,8 +4283,8 @@ function markTab(view: string) {
 
 const PROTOCOL_KIND: Record<string, string> = {
   opinion: 'Prediction', hyperliquid: 'Perps',
-  ref: 'Swaps', rhea: 'Lending', nearx: 'Staking', jupiter: 'Swaps', 'phoenix-perps': 'Perps', phoenix: 'Swaps',
-  jito: 'Staking', kamino: 'Lending', tensor: 'NFTs', justlend: 'Lending', sunswap: 'Swaps', tonstakers: 'Staking',
+  ref: 'Swaps', rhea: 'Lending', nearx: 'Staking',
+  magiceden: 'NFTs', world: 'Prediction', olive: 'Options', justlend: 'Lending', sunswap: 'Swaps', tonstakers: 'Staking',
   evaa: 'Lending', 'xrpl-dex': 'Swaps', 'stellar-dex': 'Swaps', blend: 'Lending', nfts: 'NFTs', payments: 'Payments',
 };
 const KINDS = ['All', 'Lending', 'Swaps', 'Perps', 'Staking', 'NFTs', 'Prediction', 'Payments'];
@@ -4381,34 +4373,13 @@ function renderProtocols(rows: [string, Session][]) {
 }
 
 
-/** Solana programs the extension knows (sol.rs), by name. */
+/** Solana programs the extension knows (olive.rs, world.rs, magiceden.rs), by name. */
 const SOL_PROGRAMS: Record<string, string> = {
-  SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy: 'Jito staking',
-  DPoo15wWDqpPJJtS2MUZ49aRxqz5ZaaJCJP4z8bLuib: 'Jito staking (devnet)',
-  KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD: 'Kamino lending',
-  TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp: 'Tensor NFT marketplace',
-  JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: 'Jupiter swaps (mainnet)',
-  PhoeNiXZ8ByJGLkxNfZRnkUfjvmuYqLR89jjFHGqdXY: 'Phoenix order book (mainnet)',
-  EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih: 'Phoenix perps (mainnet)',
+  M2mx93ekt1fmXSVkTrUL9xVFHkmME8HTUi5Cyc5aF7K: 'Magic Eden NFT marketplace',
+  xHLiWZQ6dPaw64JtygL1HkqPCRNBWKmmWwLUFv5PyKR: 'Olive options (mainnet)',
+  DmG4uXAhnyoZ2ufV29v4NEhWrAMzjL4AoKJbUZpWFjJq: 'Olive options (devnet)',
+  prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM: 'World prediction markets (mainnet)',
 };
-
-/** Phoenix perps markets (perp asset map on mainnet): name and base-lot decimals. */
-const PERP_MARKETS: Record<string, [string, number]> = {
-  '71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2': ['SOL', 2],
-  AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7: ['BTC', 4],
-  '9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88': ['ETH', 3],
-};
-/** A size on a Phoenix perps market in base units (lots / 10^decimals). */
-function perpSize(market: string, lots: string): string {
-  const m = PERP_MARKETS[market];
-  return m ? `${esc(fmtUnits(BigInt(lots), m[1], m[1]))} ${m[0]}` : `${esc(lots)} lots on Phoenix market ${esc(short(market))}`;
-}
-/** Plain words for the grant's Phoenix perps desks. */
-function perpsWords(desks: any[]): string {
-  return desks
-    .map((d: any) => `trade <b>Phoenix perps</b> on its own isolated subaccount ${esc(String(d.sub))}, through a trading key of your account's (${copyable(d.trader_key)}) that Phoenix lets trade it and never withdraw: ${d.markets.map((m: any) => `${PERP_MARKETS[m.market]?.[0] ?? short(m.market)}-PERP up to ${perpSize(m.market, m.max_base_lots)} an order`).join(', ')}, limit orders that fill at once or not at all. It may move your USDC into Phoenix and back, only between your own accounts`)
-    .join('; ');
-}
 
 // ---- Permission links (near/sdk permissionLink): #/connect?r=<request> ----
 
@@ -4469,23 +4440,6 @@ async function checkTeeKey(publicKey: string, proof: { tx_hash?: string; sender?
   if (out?.public_key !== publicKey) throw no('that run made a different key');
 }
 
-/** Phoenix subaccounts stay one per agent: refuses a grant naming a
- *  subaccount another live agent already trades (the same number means the
- *  same trading key and collateral). The extension doesn't check this yet. */
-async function perpsClash(grant: any, keyId: string): Promise<string | null> {
-  const want: number[] = (grant?.sol?.perps ?? []).map((d: any) => Number(d.sub));
-  if (!want.length) return null;
-  const rows = await view<[string, Session][]>(cfg.extension, 'list_sessions', { wallet });
-  const now = Date.now();
-  for (const [id, s] of rows) {
-    if (id === keyId || s.revoked || now >= s.grant.expires_at_ms || now >= s.last_used_ms + s.grant.inactivity_ms) continue;
-    const taken = new Set(((s.grant as any).sol?.perps ?? []).map((d: any) => Number(d.sub)));
-    const n = want.find((x) => taken.has(x));
-    if (n !== undefined) return `Phoenix subaccount ${n} is already used by ${s.grant.label}. Agents can't share one: revoke ${s.grant.label} first, or ask this agent for another subaccount.`;
-  }
-  return null;
-}
-
 async function connectFromLink() {
   const m = location.hash.match(/^#\/connect\?r=([A-Za-z0-9_-]+)$/);
   if (!m) return;
@@ -4538,12 +4492,6 @@ async function connectFromLink() {
     if (!v) throw new Error(`your ${ph.slice(1, -1).replace('_self', '').replace('_pk', '')} address didn't load; try again`);
     text = text.split(ph).join(v);
   }
-  // Phoenix perps: the account's trading key for isolated subaccount n
-  // (Chain Signatures, path phoenix-n), which the extension signs orders with.
-  for (const m of new Set(text.match(/\{phoenix_trader_\d{1,2}\}/g) ?? [])) {
-    const k = await view<string>(cfg.signer, 'derived_public_key', { path: `phoenix-${m.slice(16, -1)}`, predecessor: wallet, domain_id: 1 });
-    text = text.split(m).join(core.chain_address('solana', k));
-  }
   if (/\{[a-z_]+\}/.test(text)) throw new Error(`unknown placeholder ${text.match(/\{[a-z_]+\}/)![0]}`);
   const now = Date.now();
   const grant = {
@@ -4551,8 +4499,6 @@ async function connectFromLink() {
     ...JSON.parse(text),
     public_key: req.public_key, label: name, expires_at_ms: now + days * 86_400_000, inactivity_ms: idle * 86_400_000,
   };
-  const clash = await perpsClash(grant, req.key_id);
-  if (clash) throw new Error(clash);
   const args = JSON.stringify({ key_id: req.key_id, grant });
   // 0.01 NEAR up to 2 KB of grant; past that, its bytes (JSON is longer than
   // the stored form, so this covers it).
@@ -4614,7 +4560,7 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
     if (g.evm_nft_floor && g.evm_nft_floor !== '0') throw new Error('This grant asks for Seaport listings, which the extension no longer signs');
     if (g.sol) {
       const venues = (g.sol.venues ?? []).map((v: any) => `${esc(SOL_PROGRAMS[v.program] ?? short(v.program))}${v.scope === v.program ? '' : ` (${esc(short(v.scope))})`}`);
-      sections.push(`<li>On <b>Solana</b> (${copyable(g.sol.self_address)}): may use ${venues.length ? venues.join(', ') : 'no protocols'}; may pay ${list(g.sol.recipients, 'no one directly')}${g.sol.nft_floor && g.sol.nft_floor !== '0' ? `; may list NFTs on Tensor for no less than <b>${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL</b>` : ''}${g.sol.perps?.length ? `; may ${perpsWords(g.sol.perps)}` : ''}. What protocols return comes back to that address.</li>`);
+      sections.push(`<li>On <b>Solana</b> (${copyable(g.sol.self_address)}): may use ${venues.length ? venues.join(', ') : 'no protocols'}; may pay ${list(g.sol.recipients, 'no one directly')}${g.sol.nft_floor && g.sol.nft_floor !== '0' ? `; may list NFTs on Magic Eden for no less than <b>${esc(fmtUnits(BigInt(g.sol.nft_floor), 9))} SOL</b>` : ''}. What protocols return comes back to that address.</li>`);
     }
     if (g.ton) sections.push(`<li>On <b>TON</b> (${copyable(g.ton.self_address)}): may pay ${list(g.ton.recipients, 'no one directly')}${g.ton.jettons?.length ? `; tokens ${g.ton.jettons.map((j: any) => copyable(j.master)).join(', ')}` : ''}${g.ton.evaa?.length ? `; may lend and borrow on EVAA (${g.ton.evaa.map((x: string) => copyable(x)).join(', ')})` : ''}${g.ton.nft ? '; may move your NFTs to the addresses listed' : ''}${g.ton.lst?.length ? `; may stake and unstake with Tonstakers (${g.ton.lst.map((l: any) => copyable(l.pool)).join(', ')}): tsTON and TON come back only to this address` : ''}</li>`);
     if (g.tron) sections.push(`<li>On <b>TRON</b> (${copyable(g.tron.self_address)}): may call ${(g.tron.venues ?? []).map((v: any) => `${esc(fnName(v.selector))} on ${TRON_NAMES[v.contract] ? `<b>${esc(TRON_NAMES[v.contract])}</b>` : copyable(v.contract)}`).join('; ') || 'nothing'}; may pay ${list(g.tron.recipients, 'no one directly')}${g.tron.nfts?.length ? `; may trade NFTs of ${list(g.tron.nfts, '')}` : ''}</li>`);

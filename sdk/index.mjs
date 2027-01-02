@@ -131,8 +131,7 @@ export class OutLayerSigner {
 
 /**
  * The link the owner opens to approve the agent. The page fills in the
- * wallet's own addresses (`{evm_self}`, `{sol_self}`, `{ton_self}`, …, and
- * `{phoenix_trader_<n>}` for its Phoenix perps trading key of subaccount n),
+ * wallet's own addresses (`{evm_self}`, `{sol_self}`, `{ton_self}`, …),
  * shows every permission in plain words, and signs the grant with the
  * owner's passkey. Nothing in the link can grant more than the page shows.
  *
@@ -300,10 +299,8 @@ export class MarviiAgent {
 export const nearCall = (receiverId, method, args = {}, deposit = '0') => ({ type: 'near_call', receiver_id: receiverId, method, args: JSON.stringify(args), deposit: String(deposit) });
 /** An EIP-1559 transaction for the wallet's EVM address (all fields as the chain needs them): transfers to listed recipients, and Opinion's approvals. Other EVM venues are the smart account's. */
 export const evmTx = (tx) => ({ type: 'evm_tx', tx: { value: '0', data: '0x', ...tx, value: String(tx.value ?? '0') } });
-/** Solana instructions (see near/agent/solana.mjs); the extension compiles the message. */
-export const solTx = ({ recentBlockhash, instructions, atas = [], obligations = [], traders = [] }) => ({ type: 'sol_tx', recent_blockhash: recentBlockhash, instructions, atas, obligations, traders });
-/** Phoenix perps orders signed by the account's trading key for isolated subaccount `sub` (`bump`: its trader account's PDA bump). */
-export const phoenixOrder = ({ sub, bump, recentBlockhash, instructions }) => ({ type: 'phoenix_order', sub, bump, recent_blockhash: recentBlockhash, instructions });
+/** Solana payments (see near/agent/solana.mjs); the extension compiles the message. */
+export const solTx = ({ recentBlockhash, instructions, atas = [] }) => ({ type: 'sol_tx', recent_blockhash: recentBlockhash, instructions, atas });
 /** Typed transactions the extension builds itself. */
 export const tonTx = (tx) => ({ type: 'ton_tx', tx });
 export const tronTx = (tx) => ({ type: 'tron_tx', tx });

@@ -15,6 +15,14 @@
 //! - SignV2 never names the relayer, so no call made from the wallet can
 //!   spend from it
 //!
+//! Agents bound to a grant of Marvii's rules program (`docs/solana-policy.md`,
+//! program id in `MARVII_SOLANA_RULES`) send their own transactions here, signed
+//! by the agent, and the relayer pays for them too. Such a message has exactly
+//! two signers (the relayer first, then the agent) and exactly two
+//! instructions: the rules program's check, then Swig's SignV2; neither names
+//! the relayer. Passkey transactions may also create a grant (the relayer is
+//! its payer, first account) and close one (refunding the relayer).
+//!
 //! Transactions are capped per hour (`MARVII_SOLANA_HOUR`, default 200).
 //! The key is `MARVII_SOLANA_PAYER_KEY` (the 32-byte seed, hex); the RPC is
 //! `MARVII_SOLANA_RPC` (default devnet). What the wallet allows is checked
@@ -76,8 +84,13 @@ fn take<'a>(b: &'a [u8], o: &mut usize, n: usize) -> Result<&'a [u8], String> {
     Ok(s)
 }
 
-/// Checks a legacy message against the rules above.
-pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
+pub fn rules_program() -> Option<[u8; 32]> {
+    let s = std::env::var("MARVII_SOLANA_RULES").ok()?;
+    bs58::decode(s.trim()).into_vec().ok()?.try_into().ok()
+}
+
+/// Checks a legacy message against the rules above; returns how many signers it has.
+pub fn check_message(msg: &[u8], payer: &[u8; 32], rules: Option<&[u8; 32]>) -> Result<usize, String> {
     if msg.len() > MAX_MESSAGE {
         return Err("message too large".into());
     }
@@ -86,8 +99,9 @@ pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
     }
     let mut o = 0;
     let header = take(msg, &mut o, 3)?;
-    if header[0] != 1 {
-        return Err("the relayer must be the only signer".into());
+    let signers = header[0] as usize;
+    if signers != 1 && (signers != 2 || rules.is_none()) {
+        return Err("the relayer must be the only signer, or the first of the relayer and an agent".into());
     }
     let n = shortvec(msg, &mut o)?;
     let keys: Vec<&[u8]> = (0..n).map(|_| take(msg, &mut o, 32)).collect::<Result<_, _>>()?;
@@ -100,8 +114,11 @@ pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
         return Err("wrong number of instructions".into());
     }
     let (swig, secp) = (b58(SWIG_PROGRAM), b58(SECP256R1_PROGRAM));
+    if signers == 2 && count != 2 {
+        return Err("an agent transaction is the rules check, then SignV2".into());
+    }
     let mut creates = 0;
-    for _ in 0..count {
+    for ix in 0..count {
         let program = *take(msg, &mut o, 1)?.first().unwrap() as usize;
         let na = shortvec(msg, &mut o)?;
         let accounts = take(msg, &mut o, na)?;
@@ -112,6 +129,22 @@ pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
             return Err("bad account index".into());
         }
         let is_payer = |i: &u8| *i == 0;
+        if rules.is_some_and(|r| pid == r.as_slice()) {
+            let payer_at: Vec<usize> = accounts.iter().enumerate().filter(|(_, i)| is_payer(i)).map(|(n, _)| n).collect();
+            match (data.first(), signers) {
+                // check, first in an agent transaction
+                (Some(1), 2) if ix == 0 && payer_at.is_empty() => {}
+                // create_grant: the relayer pays the rent, as the first account
+                (Some(0), 1) if payer_at == [0] => {}
+                // close_grant: the rent goes back to the relayer, or elsewhere
+                (Some(3), 1) if payer_at.is_empty() || payer_at == [2] => {}
+                _ => return Err("this rules instruction is not relayed".into()),
+            }
+            continue;
+        }
+        if signers == 2 && (ix != 1 || pid != swig.as_slice() || data.get(..2) != Some(&[11, 0][..])) {
+            return Err("an agent transaction is the rules check, then SignV2".into());
+        }
         if pid == secp.as_slice() {
             if na != 0 {
                 return Err("the precompile takes no accounts".into());
@@ -119,7 +152,7 @@ pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
             continue;
         }
         if pid != swig.as_slice() {
-            return Err("only Swig and the secp256r1 precompile".into());
+            return Err("only Swig, the secp256r1 precompile and Marvii's rules".into());
         }
         let kind = u16::from_le_bytes(data.get(..2).ok_or("empty Swig instruction")?.try_into().unwrap());
         match kind {
@@ -145,7 +178,7 @@ pub fn check_message(msg: &[u8], payer: &[u8; 32]) -> Result<(), String> {
     if o != msg.len() {
         return Err("trailing bytes".into());
     }
-    Ok(())
+    Ok(signers)
 }
 
 static SENT: Mutex<(u64, u32)> = Mutex::new((0, 0));
@@ -187,18 +220,29 @@ pub async fn payer() -> Reply {
 pub struct RelayBody {
     /// The legacy message, base64.
     message: String,
+    /// The agent's signature (base64), for an agent transaction.
+    #[serde(default)]
+    signatures: Vec<String>,
 }
 
 /// `POST /solana/relay`: check, sign as fee payer, simulate, send.
 pub async fn relay(Json(b): Json<RelayBody>) -> Reply {
     let k = key().ok_or_else(|| refuse(StatusCode::SERVICE_UNAVAILABLE, "Solana is not set up on this relayer"))?;
     let msg = base64::engine::general_purpose::STANDARD.decode(b.message.trim()).map_err(|e| refuse(StatusCode::BAD_REQUEST, e))?;
-    check_message(&msg, k.verifying_key().as_bytes()).map_err(|e| refuse(StatusCode::BAD_REQUEST, e))?;
+    let rules = rules_program();
+    let signers = check_message(&msg, k.verifying_key().as_bytes(), rules.as_ref()).map_err(|e| refuse(StatusCode::BAD_REQUEST, e))?;
+    let others: Vec<Vec<u8>> = b.signatures.iter().map(|s| base64::engine::general_purpose::STANDARD.decode(s.trim())).collect::<Result<_, _>>().map_err(|e| refuse(StatusCode::BAD_REQUEST, e))?;
+    if others.len() != signers - 1 || others.iter().any(|s| s.len() != 64) {
+        return Err(refuse(StatusCode::BAD_REQUEST, "one 64-byte signature for each signer after the relayer"));
+    }
     let limit = std::env::var("MARVII_SOLANA_HOUR").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     take_slot(limit, now).map_err(|e| refuse(StatusCode::TOO_MANY_REQUESTS, e))?;
-    let mut tx = vec![1u8];
+    let mut tx = vec![signers as u8];
     tx.extend_from_slice(&k.sign(&msg).to_bytes());
+    for s in &others {
+        tx.extend_from_slice(s);
+    }
     tx.extend_from_slice(&msg);
     let wire = base64::engine::general_purpose::STANDARD.encode(&tx);
     // Simulate first: a transaction that fails on-chain still costs its fee.
@@ -240,32 +284,64 @@ mod tests {
         let keys = [payer, other, swig, secp, system];
         // create / add / remove: the relayer is the payer account.
         let add = message(&keys, &[(3, vec![], vec![1, 2]), (2, vec![1, 0, 4], vec![1, 0])]);
-        assert!(check_message(&add, &payer).is_ok());
+        assert!(check_message(&add, &payer, None).is_ok());
         let create = message(&keys, &[(2, vec![1, 0, 1, 4], vec![0, 0])]);
-        assert!(check_message(&create, &payer).is_ok());
+        assert!(check_message(&create, &payer, None).is_ok());
         // SignV2 that names the relayer (as a recipient, or anywhere): refused.
         let sign = |a: Vec<u8>| message(&keys, &[(3, vec![], vec![]), (2, a, vec![11, 0])]);
-        assert!(check_message(&sign(vec![1, 1, 4]), &payer).is_ok());
-        assert!(check_message(&sign(vec![1, 1, 4, 0]), &payer).is_err());
+        assert!(check_message(&sign(vec![1, 1, 4]), &payer, None).is_ok());
+        assert!(check_message(&sign(vec![1, 1, 4, 0]), &payer, None).is_err());
         // The relayer in another place than the payer slot.
-        assert!(check_message(&message(&keys, &[(2, vec![0, 1, 4], vec![1, 0])]), &payer).is_err());
-        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 0], vec![1, 0])]), &payer).is_err());
+        assert!(check_message(&message(&keys, &[(2, vec![0, 1, 4], vec![1, 0])]), &payer, None).is_err());
+        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 0], vec![1, 0])]), &payer, None).is_err());
         // Other programs and instructions.
-        assert!(check_message(&message(&keys, &[(4, vec![0, 1], vec![2, 0, 0, 0])]), &payer).is_err());
-        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 4], vec![3, 0])]), &payer).is_err());
-        assert!(check_message(&message(&keys, &[(3, vec![0], vec![])]), &payer).is_err());
+        assert!(check_message(&message(&keys, &[(4, vec![0, 1], vec![2, 0, 0, 0])]), &payer, None).is_err());
+        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 4], vec![3, 0])]), &payer, None).is_err());
+        assert!(check_message(&message(&keys, &[(3, vec![0], vec![])]), &payer, None).is_err());
         // Two creates, a second signer, another fee payer, versioned, trailing bytes.
-        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 4], vec![0, 0]), (2, vec![1, 0, 4], vec![0, 0])]), &payer).is_err());
+        assert!(check_message(&message(&keys, &[(2, vec![1, 0, 4], vec![0, 0]), (2, vec![1, 0, 4], vec![0, 0])]), &payer, None).is_err());
         let mut two = add.clone();
         two[0] = 2;
-        assert!(check_message(&two, &payer).is_err());
-        assert!(check_message(&message(&[other, payer, swig], &[(2, vec![0, 1], vec![1, 0])]), &payer).is_err());
+        assert!(check_message(&two, &payer, None).is_err());
+        assert!(check_message(&message(&[other, payer, swig], &[(2, vec![0, 1], vec![1, 0])]), &payer, None).is_err());
         let mut v0 = add.clone();
         v0.insert(0, 0x80);
-        assert!(check_message(&v0, &payer).is_err());
+        assert!(check_message(&v0, &payer, None).is_err());
         let mut extra = add;
         extra.push(0);
-        assert!(check_message(&extra, &payer).is_err());
+        assert!(check_message(&extra, &payer, None).is_err());
+    }
+
+    #[test]
+    fn agent_transactions_and_grants() {
+        let payer = [1u8; 32];
+        let (swig, rules, agent, system) = (b58(SWIG_PROGRAM), [5u8; 32], [6u8; 32], [0u8; 32]);
+        let keys = [payer, agent, swig, rules, system];
+        let two = |ixs: &[(u8, Vec<u8>, Vec<u8>)]| {
+            let mut m = message(&keys, ixs);
+            m[0] = 2;
+            m
+        };
+        let r = Some(&rules);
+        // check (agent signs), then SignV2: relayed, only when the rules program is set.
+        let ok = two(&[(3, vec![2, 4, 1], vec![1]), (2, vec![2, 4], vec![11, 0])]);
+        assert_eq!(check_message(&ok, &payer, r), Ok(2));
+        assert!(check_message(&ok, &payer, None).is_err());
+        // Naming the relayer, the wrong order, a third instruction, no check.
+        assert!(check_message(&two(&[(3, vec![2, 0], vec![1]), (2, vec![2, 4], vec![11, 0])]), &payer, r).is_err());
+        assert!(check_message(&two(&[(3, vec![2], vec![1]), (2, vec![2, 0], vec![11, 0])]), &payer, r).is_err());
+        assert!(check_message(&two(&[(2, vec![2, 4], vec![11, 0]), (3, vec![2], vec![1])]), &payer, r).is_err());
+        assert!(check_message(&two(&[(3, vec![2], vec![1]), (2, vec![2], vec![11, 0]), (2, vec![2], vec![11, 0])]), &payer, r).is_err());
+        assert!(check_message(&two(&[(3, vec![2], vec![1]), (2, vec![2], vec![1, 0])]), &payer, r).is_err());
+        assert!(check_message(&two(&[(4, vec![0, 1], vec![2, 0, 0, 0]), (2, vec![2], vec![11, 0])]), &payer, r).is_err());
+        // Passkey transactions: create a grant (relayer pays, first account), close one.
+        assert!(check_message(&message(&keys, &[(3, vec![0, 2, 4], vec![0, 1])]), &payer, r).is_ok());
+        assert!(check_message(&message(&keys, &[(3, vec![2, 0, 4], vec![0, 1])]), &payer, r).is_err());
+        assert!(check_message(&message(&keys, &[(3, vec![2, 2, 0], vec![3])]), &payer, r).is_ok());
+        assert!(check_message(&message(&keys, &[(3, vec![0, 2, 2], vec![3])]), &payer, r).is_err());
+        // The check and set_pause are not relayed in passkey transactions.
+        assert!(check_message(&message(&keys, &[(3, vec![2], vec![1])]), &payer, r).is_err());
+        assert!(check_message(&message(&keys, &[(3, vec![0, 2, 4], vec![2, 1])]), &payer, r).is_err());
     }
 
     #[test]

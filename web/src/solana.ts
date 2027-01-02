@@ -27,6 +27,8 @@ export const SWIG_PROGRAM = 'swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB';
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const INSTRUCTIONS_SYSVAR = 'Sysvar1nstructions1111111111111111111111111';
 export const SECP256R1_PROGRAM = 'Secp256r1SigVerify1111111111111111111111111';
+export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+export const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
 // ---- Bytes ------------------------------------------------------------------------
 
@@ -148,6 +150,10 @@ const enc = (s: string) => new TextEncoder().encode(s);
 
 /** The wallet's config account (holds its roles) for a 32-byte id. */
 export const swigAddress = (id: Uint8Array, program = SWIG_PROGRAM) => findProgramAddress([enc('swig'), id], program);
+/** An owner's associated token account for a mint (classic SPL Token). */
+export const tokenAccount = (owner: string, mint: string) =>
+  findProgramAddress([pubkey(owner), pubkey(TOKEN_PROGRAM), pubkey(mint)], ASSOCIATED_TOKEN_PROGRAM).then(([a]) => a);
+
 /** The wallet's address (holds its SOL and tokens). */
 export const walletAddress = (swig: string, program = SWIG_PROGRAM) =>
   findProgramAddress([enc('swig-wallet-address'), pubkey(swig)], program);
@@ -162,13 +168,20 @@ const meta = (pubkey: string, signer: boolean, writable: boolean): Meta => ({ pu
 // Authority types and permissions (state/src/authority/mod.rs, state/src/action/mod.rs).
 const ED25519 = 1;
 const SECP256R1 = 5;
-const PERM = { solRecurringLimit: 2, program: 3, all: 7 } as const;
+const PERM = { solRecurringLimit: 2, program: 3, tokenRecurringLimit: 6, all: 7, solRecurringDestinationLimit: 17, tokenRecurringDestinationLimit: 19 } as const;
 
 /** One permission of a role. */
 export type Permission =
   | { kind: 'all' }
   | { kind: 'program'; programId: string }
-  | { kind: 'solRecurringLimit'; amount: bigint; window: bigint };
+  | { kind: 'solRecurringLimit'; amount: bigint; window: bigint }
+  /** A daily cap for one token (its mint), in base units. */
+  | { kind: 'tokenRecurringLimit'; mint: string; amount: bigint; window: bigint }
+  /** SOL may go to this address, up to `amount` a window. Once a role has
+   *  one, every SOL payment must go to a listed address. */
+  | { kind: 'solRecurringDestinationLimit'; destination: string; amount: bigint; window: bigint }
+  /** The same for a token; `destination` is the recipient's token account. */
+  | { kind: 'tokenRecurringDestinationLimit'; mint: string; destination: string; amount: bigint; window: bigint };
 
 /** Permissions as the program stores them: an 8-byte header (type, length,
  *  boundary = where the next header starts) before each one's data. */
@@ -176,13 +189,23 @@ export function encodePermissions(perms: Permission[]): Uint8Array {
   const parts: Uint8Array[] = [];
   let end = 0;
   for (const p of perms) {
+    // Field orders from state/src/action/*.rs; a new limit starts full (current = amount).
     const [type, data] =
       p.kind === 'all'
         ? [PERM.all, new Uint8Array(0)]
         : p.kind === 'program'
           ? [PERM.program, pubkey(p.programId)]
-          : // recurring_amount, window, last_reset, current_amount (sol_recurring_limit.rs)
-            [PERM.solRecurringLimit, concat(u64(p.amount), u64(p.window), u64(0n), u64(p.amount))];
+          : p.kind === 'solRecurringLimit'
+            ? // recurring_amount, window, last_reset, current_amount
+              [PERM.solRecurringLimit, concat(u64(p.amount), u64(p.window), u64(0n), u64(p.amount))]
+            : p.kind === 'tokenRecurringLimit'
+              ? // token_mint, window, limit, current, last_reset
+                [PERM.tokenRecurringLimit, concat(pubkey(p.mint), u64(p.window), u64(p.amount), u64(p.amount), u64(0n))]
+              : p.kind === 'solRecurringDestinationLimit'
+                ? // destination, recurring_amount, window, last_reset, current_amount
+                  [PERM.solRecurringDestinationLimit, concat(pubkey(p.destination), u64(p.amount), u64(p.window), u64(0n), u64(p.amount))]
+                : // token_mint, destination, recurring_amount, window, last_reset, current_amount
+                  [PERM.tokenRecurringDestinationLimit, concat(pubkey(p.mint), pubkey(p.destination), u64(p.amount), u64(p.window), u64(0n), u64(p.amount))];
     end += 8 + data.length;
     parts.push(concat(u16(type), u16(data.length), u32(end), data));
   }
@@ -320,7 +343,8 @@ export const passkeyPayloadLength = (authDataLen: number, clientDataLen: number)
 export function addAgent(args: {
   swig: string;
   payer: string;
-  agent: string;
+  /** An Ed25519 key, or a grant of Marvii's rules program (`rulesAuthority`). */
+  agent: string | { type: number; data: Uint8Array };
   permissions: Permission[];
   actingRole: number;
   slot: bigint;
@@ -335,8 +359,8 @@ export function addAgent(args: {
     throw new Error('an agent must name the programs it may call');
   }
   const perms = encodePermissions(args.permissions);
-  const agentKey = pubkey(args.agent);
-  const head = concat(u16(1), u16(32), u16(perms.length), u16(ED25519), u8(args.permissions.length), new Uint8Array(3), u32(args.actingRole), agentKey, perms);
+  const auth = typeof args.agent === 'string' ? { type: ED25519, data: pubkey(args.agent) } : args.agent;
+  const head = concat(u16(1), u16(auth.data.length), u16(perms.length), u16(auth.type), u8(args.permissions.length), new Uint8Array(3), u32(args.actingRole), auth.data, perms);
   const accounts = [meta(args.swig, false, true), meta(args.payer, true, true), meta(SYSTEM_PROGRAM, false, false), meta(INSTRUCTIONS_SYSVAR, false, false)];
   return passkeyOp(program, args.payer, accounts, head, head, args.slot, args.counter, args.passkey);
 }
@@ -404,14 +428,126 @@ export function agentSign(args: { swig: string; wallet: string; role: number; ag
   return { programId: program, accounts, data: concat(u16(11), u16(payload.length), u32(args.role), payload, u8(agentIndex)) };
 }
 
+// ---- Marvii's rules program (near/solana-rules, docs/solana-policy.md) ----
+
+const PROGRAM_EXEC = 7;
+export type Terms = {
+  swig: string;
+  agent: string;
+  expiresAt?: bigint;
+  idleSeconds?: bigint;
+  /** Who payments may go to; none: anyone, within Swig's caps. */
+  recipients?: string[];
+  /** Venues: a program and its pool or market (the program itself for Jupiter and Tensor). */
+  venues?: { program: string; scope: string }[];
+  /** Kamino borrowing per day, per mint (none: no borrowing). */
+  borrows?: { mint: string; perDay: bigint }[];
+  /** The lowest Tensor listing price, lamports (0: no listings). */
+  nftFloor?: bigint;
+  maxSlippageBps?: number;
+};
+
+/** A grant's terms, in the program's layout (version 2). Its address is derived from their hash. */
+export function grantTerms(t: Terms): Uint8Array {
+  const r = t.recipients ?? [], v = t.venues ?? [], b = t.borrows ?? [];
+  if (r.length > 8 || v.length > 16 || b.length > 4) throw new Error('too many recipients, venues or borrow caps');
+  const i64 = (n: bigint) => u64(BigInt.asUintN(64, n));
+  return concat(
+    u8(2), u8(r.length), u8(v.length), u8(b.length), new Uint8Array(4),
+    pubkey(t.swig), pubkey(t.agent), i64(t.expiresAt ?? 0n), i64(t.idleSeconds ?? 0n),
+    u64(t.nftFloor ?? 0n), u16(t.maxSlippageBps ?? 0), new Uint8Array(6),
+    ...r.map(pubkey), ...v.flatMap((x) => [pubkey(x.program), pubkey(x.scope)]), ...b.flatMap((x) => [pubkey(x.mint), u64(x.perDay)]),
+  );
+}
+export const grantAddress = async (terms: Uint8Array, rules: string) => (await findProgramAddress([enc('grant'), await sha256(terms)], rules))[0];
+export const pauseAddress = async (rules: string) => (await findProgramAddress([enc('pause')], rules))[0];
+
+/** Creates the grant account; anyone may pay, as its terms fix its address. */
+export async function createGrant(payer: string, terms: Uint8Array, rules: string): Promise<Instruction> {
+  return { programId: rules, accounts: [meta(payer, true, true), meta(await grantAddress(terms, rules), false, true), meta(SYSTEM_PROGRAM, false, false)], data: concat(u8(0), terms) };
+}
+
+/** Swig's program authority bound to one grant: it may sign only after the
+ *  rules program's `check` of that grant. */
+export function rulesAuthority(rules: string, grant: string) {
+  const prefix = concat(u8(1), pubkey(grant));
+  return { type: PROGRAM_EXEC, data: concat(pubkey(rules), u8(prefix.length), new Uint8Array(7), prefix, new Uint8Array(40 - prefix.length)) };
+}
+
+/** An agent's calls under a grant: the rules program's check, then SignV2. The agent signs the transaction. */
+export async function ruledSign(args: { swig: string; wallet: string; role: number; agent: string; grant: string; rules: string; inner: Instruction[]; program?: string }): Promise<Instruction[]> {
+  const program = args.program ?? SWIG_PROGRAM;
+  const check: Instruction = {
+    programId: args.rules,
+    accounts: [meta(args.swig, false, false), meta(args.wallet, false, false), meta(args.grant, false, true), meta(INSTRUCTIONS_SYSVAR, false, false), meta(await pauseAddress(args.rules), false, false), meta(args.agent, true, false)],
+    data: concat(u8(1), pubkey(args.grant)),
+  };
+  const { accounts, payload } = signV2Accounts(args.swig, args.wallet, [meta(INSTRUCTIONS_SYSVAR, false, false)], args.inner);
+  return [check, { programId: program, accounts, data: concat(u16(11), u16(payload.length), u32(args.role), payload, u8(3)) }];
+}
+
+/** Closes a grant whose role is gone, returning its rent to whoever paid it. */
+export const closeGrant = (grant: string, swig: string, refund: string, rules: string): Instruction => ({
+  programId: rules,
+  accounts: [meta(grant, false, true), meta(swig, false, false), meta(refund, false, true)],
+  data: u8(3),
+});
+
 /** A System Program transfer (inner call). */
 export function transfer(from: string, to: string, lamports: bigint): Instruction {
   return { programId: SYSTEM_PROGRAM, accounts: [meta(from, true, true), meta(to, false, true)], data: concat(u32(2), u64(lamports)) };
 }
 
+/** An SPL Token transferChecked (inner call): `from` and `to` are token accounts. */
+export function tokenTransfer(from: string, mint: string, to: string, owner: string, amount: bigint, decimals: number): Instruction {
+  return {
+    programId: TOKEN_PROGRAM,
+    accounts: [meta(from, false, true), meta(mint, false, false), meta(to, false, true), meta(owner, true, false)],
+    data: concat(u8(12), u64(amount), u8(decimals)),
+  };
+}
+
+/** Creates `owner`'s token account for `mint` if it doesn't exist (idempotent). */
+export async function createTokenAccount(payer: string, owner: string, mint: string): Promise<Instruction> {
+  return {
+    programId: ASSOCIATED_TOKEN_PROGRAM,
+    accounts: [meta(payer, true, true), meta(await tokenAccount(owner, mint), false, true), meta(owner, false, false), meta(mint, false, false), meta(SYSTEM_PROGRAM, false, false), meta(TOKEN_PROGRAM, false, false)],
+    data: u8(1),
+  };
+}
+
+/** A role's limits, read back from its permissions (the same layouts as above). */
+export function readPermissions(perms: Uint8Array): Permission[] & { left: Map<string, bigint> } {
+  const v = new DataView(perms.buffer, perms.byteOffset, perms.byteLength);
+  const out = [] as unknown as Permission[] & { left: Map<string, bigint> };
+  out.left = new Map();
+  const key = (b: Uint8Array) => b58encode(b);
+  for (let o = 0; o + 8 <= perms.length; ) {
+    const type = v.getUint16(o, true);
+    const d = o + 8;
+    const at = (i: number) => v.getBigUint64(d + i, true);
+    if (type === PERM.program) out.push({ kind: 'program', programId: key(perms.slice(d, d + 32)) });
+    else if (type === PERM.all) out.push({ kind: 'all' });
+    else if (type === PERM.solRecurringLimit) {
+      out.push({ kind: 'solRecurringLimit', amount: at(0), window: at(8) });
+      out.left.set('sol', at(24));
+    } else if (type === PERM.tokenRecurringLimit) {
+      const mint = key(perms.slice(d, d + 32));
+      out.push({ kind: 'tokenRecurringLimit', mint, amount: v.getBigUint64(d + 40, true), window: at(32) });
+      out.left.set(mint, v.getBigUint64(d + 48, true));
+    } else if (type === PERM.solRecurringDestinationLimit) {
+      out.push({ kind: 'solRecurringDestinationLimit', destination: key(perms.slice(d, d + 32)), amount: at(32), window: at(40) });
+    } else if (type === PERM.tokenRecurringDestinationLimit) {
+      out.push({ kind: 'tokenRecurringDestinationLimit', mint: key(perms.slice(d, d + 32)), destination: key(perms.slice(d + 32, d + 64)), amount: at(64), window: at(72) });
+    }
+    o = v.getUint32(o + 4, true);
+  }
+  return out;
+}
+
 // ---- Reading the wallet ---------------------------------------------------------------
 
-export type Role = { id: number; type: number; key: string; counter?: number; permissions: Uint8Array };
+export type Role = { id: number; type: number; key: string; counter?: number; rules?: string; permissions: Uint8Array };
 
 /** The wallet's roles (state/src/swig.rs: a 48-byte header, then for each
  *  role a 16-byte position, its authority and its permissions; `boundary`
@@ -434,6 +570,11 @@ export function parseWallet(data: Uint8Array): { roles: Role[]; walletBump: numb
       role.key = [...auth.slice(0, 33)].map((b) => b.toString(16).padStart(2, '0')).join('');
       role.counter = new DataView(auth.buffer, auth.byteOffset).getUint32(36, true);
     } else if (type === ED25519) role.key = b58encode(auth.slice(0, 32));
+    else if (type === PROGRAM_EXEC && auth[40] === 1) {
+      // Bound to a grant of a rules program: key = the grant, rules = the program.
+      role.key = b58encode(auth.slice(41, 73));
+      role.rules = b58encode(auth.slice(0, 32));
+    }
     roles.push(role);
     cursor = boundary;
   }

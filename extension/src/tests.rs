@@ -776,27 +776,22 @@ fn utxo_payment_executes_with_one_signature_per_input() {
 
 mod solana {
     use super::*;
-    use crate::rules::{SolGrant, SolVenue};
+    use crate::rules::SolGrant;
     use crate::sol;
 
     const ME: &str = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
     const FRIEND: &str = "7VHUFJHWu2CuExkJcJrzhQPJ2oygupTWkL2A2For4BmE";
     const THIEF: &str = "3Kz9QnDWYB8kMHJUZB6YNp6Cbwjcm5JBEsJfpG5Q2Ns1";
-    const JITO_PROG: &str = "DPoo15wWDqpPJJtS2MUZ49aRxqz5ZaaJCJP4z8bLuib";
-    const JITO_POOL: &str = "JitoY5pcAxWX6iyP2QdFwTznGb8A99PRCUCVVxB46WZ";
     const JITOSOL: &str = "J1tos8mqbhdGcF3pgj4PCKyVjzWSURcpLZU7pPGHxSYi";
-    const FAKE_POOL: &str = "4qQeZ5LwSz6HuupUu8jCtgXyW1mYQcNbFAW1sWZp89HL";
-    const ANY: &str = "SysvarC1ock11111111111111111111111111111111";
     const BH: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
     fn sol_grant() -> Grant {
         let mut g = grant();
         g.sol = Some(SolGrant {
             self_address: ME.into(),
-            venues: vec![SolVenue { program: JITO_PROG.into(), scope: JITO_POOL.into() }],
+            venues: vec![],
             recipients: vec![FRIEND.into()],
             nft_floor: U128(0),
-            perps: vec![],
         });
         g.caps.push(Cap { asset: "sol".into(), daily: U128(2_000_000_000) });
         g.caps.push(Cap { asset: format!("spl:{JITOSOL}"), daily: U128(1_000_000_000) });
@@ -819,24 +814,9 @@ mod solana {
         serde_json::json!({ "pubkey": k, "signer": signer, "writable": writable })
     }
 
-    /// Jito DepositSol: lamports in, JitoSOL to `dest`, referral fee to `referral`.
-    fn deposit(pool: &str, dest: &str, referral: &str, lamports: u64) -> serde_json::Value {
-        let mut data = vec![14u8];
-        data.extend(lamports.to_le_bytes());
-        serde_json::json!({ "program": JITO_PROG, "data": hex::encode(data), "accounts": [
-            m(pool, false, true), m(ANY, false, false), m(ANY, false, true), m(ME, true, true),
-            m(dest, false, true), m(ANY, false, true), m(referral, false, true), m(JITOSOL, false, true),
-            m(sol::SYSTEM, false, false), m(sol::TOKEN, false, false)
-        ]})
-    }
-
     fn tx(ixs: Vec<serde_json::Value>, atas: Vec<serde_json::Value>) -> serde_json::Value {
         serde_json::json!({ "type": "sol_tx", "recent_blockhash": BH, "instructions": ixs, "atas": atas })
     }
-    fn hint(owner: &str, bump: u8) -> serde_json::Value {
-        serde_json::json!({ "owner": owner, "mint": JITOSOL, "token_program": sol::TOKEN, "bump": bump })
-    }
-
     fn run(action: serde_json::Value) -> Result<(), &'static str> {
         let c = setup_sol();
         try_action(&c, action, NOW + 1000)
@@ -849,40 +829,8 @@ mod solana {
     }
 
     #[test]
-    fn jito_stake_to_own_account() {
-        let own = ata_of(ME, JITOSOL, 254);
-        assert_eq!(run(tx(vec![deposit(JITO_POOL, &own, &own, 100_000_000)], vec![hint(ME, 254)])), Ok(()));
-    }
-
-    #[test]
-    fn jito_stake_output_to_someone_else_refused() {
-        let theirs = ata_of(THIEF, JITOSOL, 255);
-        assert_eq!(
-            run(tx(vec![deposit(JITO_POOL, &theirs, &theirs, 100_000_000)], vec![hint(THIEF, 255)])),
-            Err("venue call sends the result to someone else")
-        );
-    }
-
-    #[test]
-    fn jito_referral_to_someone_else_refused() {
-        let own = ata_of(ME, JITOSOL, 254);
-        let theirs = ata_of(THIEF, JITOSOL, 255);
-        assert_eq!(
-            run(tx(vec![deposit(JITO_POOL, &own, &theirs, 1)], vec![hint(ME, 254), hint(THIEF, 255)])),
-            Err("referral fee must go to the account")
-        );
-    }
-
-    #[test]
-    fn unlisted_pool_refused() {
-        let own = ata_of(ME, JITOSOL, 254);
-        assert_eq!(run(tx(vec![deposit(FAKE_POOL, &own, &own, 1)], vec![hint(ME, 254)])), Err("not an allowed venue"));
-    }
-
-    #[test]
     fn over_sol_cap_refused() {
-        let own = ata_of(ME, JITOSOL, 254);
-        assert_eq!(run(tx(vec![deposit(JITO_POOL, &own, &own, 2_000_000_000)], vec![hint(ME, 254)])), Err("over the daily cap"));
+        assert_eq!(run(tx(vec![transfer(FRIEND, 2_000_000_000)], vec![])), Err("over the daily cap"));
     }
 
     fn transfer(to: &str, lamports: u64) -> serde_json::Value {
@@ -927,8 +875,7 @@ mod solana {
     #[test]
     fn executes_through_eddsa() {
         let mut c = setup_sol();
-        let own = ata_of(ME, JITOSOL, 254);
-        exec(&mut c, 1, tx(vec![deposit(JITO_POOL, &own, &own, 100_000_000)], vec![hint(ME, 254)]));
+        exec(&mut c, 1, tx(vec![transfer(FRIEND, 100_000_000)], vec![]));
         let s = c.get_session(wallet(), "agent-1".into()).unwrap();
         assert_eq!(s.nonce, 1);
         // 0.1 SOL plus the 5,000-lamport signature fee.
@@ -949,218 +896,6 @@ mod solana {
     }
 }
 
-
-mod kamino_borrow {
-    use super::*;
-    use crate::rules::{SolGrant, SolVenue};
-    use crate::sol;
-
-    const ME: &str = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-    const THIEF: &str = "3Kz9QnDWYB8kMHJUZB6YNp6Cbwjcm5JBEsJfpG5Q2Ns1";
-    const MARKET: &str = "Fcv68kert8VhyqjD1Cb7bCtPocHm6sWcrKkpQ2vwnYDM";
-    const USDC: &str = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
-    /// From @solana/web3.js findProgramAddressSync with klend-sdk's seeds.
-    const OBLIGATION: &str = "DLCPpr2cczzzwSYyjhq611eUoyQMfkPra5sgJmtRV1Yh";
-    const USDC_ATA: &str = "HwpBSwuyVKJi7d9kqqNexc54MS9i4BEDKDVDLeUVjZm8";
-    const ANY: &str = "SysvarC1ock11111111111111111111111111111111";
-    const BH: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
-
-    fn setup() -> Extension {
-        let mut g = grant();
-        g.sol = Some(SolGrant { self_address: ME.into(), venues: vec![SolVenue { program: sol::KAMINO.into(), scope: MARKET.into() }], recipients: vec![], nft_floor: U128(0), perps: vec![] });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(100_000_000) });
-        g.caps.push(Cap { asset: format!("spl:{USDC}"), daily: U128(5_000_000) });
-        g.caps.push(Cap { asset: format!("borrow:solana:{USDC}"), daily: U128(2_000_000) });
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    fn m(k: &str, signer: bool, writable: bool) -> serde_json::Value {
-        serde_json::json!({ "pubkey": k, "signer": signer, "writable": writable })
-    }
-    fn data(name: &str, amount: u64) -> String {
-        let mut d = env::sha256(format!("global:{name}").as_bytes())[..8].to_vec();
-        d.extend(amount.to_le_bytes());
-        hex::encode(d)
-    }
-    fn borrow(obligation: &str, dest: &str, amount: u64) -> serde_json::Value {
-        serde_json::json!({ "program": sol::KAMINO, "data": data("borrow_obligation_liquidity", amount), "accounts": [
-            m(ME, true, false), m(obligation, false, true), m(MARKET, false, false), m(ANY, false, false), m(ANY, false, true),
-            m(USDC, false, false), m(ANY, false, true), m(ANY, false, true), m(dest, false, true), m(sol::KAMINO, false, false),
-            m(sol::TOKEN, false, false), m(sol::INSTRUCTIONS_SYSVAR, false, false)
-        ]})
-    }
-    fn repay(obligation: &str, amount: u64) -> serde_json::Value {
-        serde_json::json!({ "program": sol::KAMINO, "data": data("repay_obligation_liquidity", amount), "accounts": [
-            m(ME, true, false), m(obligation, false, true), m(MARKET, false, false), m(ANY, false, true), m(USDC, false, false),
-            m(ANY, false, true), m(USDC_ATA, false, true), m(sol::TOKEN, false, false), m(sol::INSTRUCTIONS_SYSVAR, false, false)
-        ]})
-    }
-    fn run(ixs: Vec<serde_json::Value>) -> Result<(), &'static str> {
-        let a = serde_json::json!({ "type": "sol_tx", "recent_blockhash": BH, "instructions": ixs,
-            "atas": [{ "owner": ME, "mint": USDC, "token_program": sol::TOKEN, "bump": 253 }],
-            "obligations": [{ "market": MARKET, "bump": 255 }] });
-        try_action(&setup(), a, NOW + 1000)
-    }
-
-    #[test]
-    fn obligation_matches_sdk() {
-        let me = sol::b58(ME).unwrap();
-        assert_eq!(sol::fmt(&sol::kamino_obligation(&me, &sol::b58(MARKET).unwrap(), 255)), OBLIGATION);
-    }
-
-    #[test]
-    fn borrow_to_itself_within_cap() {
-        run(vec![borrow(OBLIGATION, USDC_ATA, 2_000_000)]).unwrap();
-        assert_eq!(run(vec![borrow(OBLIGATION, USDC_ATA, 2_000_001)]), Err("over the daily cap"));
-    }
-
-    #[test]
-    fn borrow_to_someone_else_refused() {
-        let theirs = sol::fmt(&sol::ata(&sol::b58(THIEF).unwrap(), &sol::b58(USDC).unwrap(), &sol::b58(sol::TOKEN).unwrap(), 255));
-        assert_eq!(run(vec![borrow(OBLIGATION, &theirs, 1)]), Err("venue call sends the result to someone else"));
-    }
-
-    #[test]
-    fn repay_only_own_obligation() {
-        run(vec![repay(OBLIGATION, 1_000_000)]).unwrap();
-        assert_eq!(run(vec![repay(ANY, 1_000_000)]), Err("not the account's own obligation"));
-    }
-}
-
-
-mod tensor_nft {
-    use super::*;
-    use crate::rules::{SolGrant, SolVenue};
-    use crate::sol;
-
-    // From @tensor-foundation/marketplace 1.0.0 on devnet (13 Nov 2026): the
-    // wallet buying 5Vo6… (listed at 0.01 SOL), and listing DHHN… at 0.05.
-    const ME: &str = "8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE";
-    const BUY_DATA: &str = "447f2b08d41ff972809698000000000001640000";
-    const LIST_DATA: &str = "066eff121024081e80f0fa0200000000000000016d57ceefc0c9fb982f041e6c9cfe89879658703fe671e5ce4309e0844180a88b00";
-    const BUY: [(&str, u8); 25] = [
-            ("t8zkpFfoVkUBVaWT4L3Va9dRg2oCHoicApQjejX1L9o", 1),
-            ("8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE", 0),
-            ("DYVyPcsgVLmNmqkjKyKopAYBUByQ9DKewFZgfcq5qhvY", 1),
-            ("5caroPhjRzVm99zT32aKs3dwE3AXyoboWeN9sF7rSwHu", 1),
-            ("6mwMgbVAboxaSW7a845wPo7j6Uf6ydgzd9AzNG2bPGJQ", 1),
-            ("5Vo6HsnaNX12oSDSeZL8jC5HpFZUZA69C1p1DuvgsRiw", 0),
-            ("AeqRJJ98xwDKoX65cwLQhzsYLEzwLBjAgKuwV8ciiUKB", 1),
-            ("8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE", 3),
-            ("8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE", 1),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("AeqRJJ98xwDKoX65cwLQhzsYLEzwLBjAgKuwV8ciiUKB", 1),
-            ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", 0),
-            ("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 0),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("11111111111111111111111111111111", 0),
-            ("8gQpryZbknWhMj26TqmAuoTH6Svxm1ifvcfnxMHA81SB", 1),
-            ("2iE2ttsNnaYD65jF4XFSqEPY6vn3AKQMYm1oF5HfbDjA", 0),
-            ("8PFKyBcJ1god7vHgVNm14afkQhtsp6B2HqHdi64P8UMV", 1),
-            ("B2auV7n8UQVY9Jaqn9QPLKV8W3GNGEmE1PmDfRc8FK1m", 1),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("auth9SigNpDKz4sJJ1DfCTuZrZNSAgh9sFD3rboVmgg", 0),
-            ("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s", 0),
-            ("Sysvar1nstructions1111111111111111111111111", 0),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("AeqRJJ98xwDKoX65cwLQhzsYLEzwLBjAgKuwV8ciiUKB", 1)
-    ];
-    const LIST: [(&str, u8); 19] = [
-            ("8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE", 2),
-            ("5K2srr9idQ6JrWuujkB7orhonsFUSPve6CLHM2p1AxW1", 1),
-            ("AR3eUgu6HQezD61UzdKHYRdrVeVkGeCe36va6omZEwzA", 1),
-            ("4MtwkwDBnV8APDSxgmBmkAAgmqM6UyUDKXVW3q5dpN99", 1),
-            ("DHHNeX2dpJB2XFVBycnjESexFkeczUTHQBBug3eCMjtD", 0),
-            ("8Mq6dzJzfnDS6tCnhkwuehRGQEv9tPM8KsdhSYDa3ArE", 3),
-            ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", 0),
-            ("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", 0),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("11111111111111111111111111111111", 0),
-            ("uxDXRXRBSouYxDJF9Ut7jD2B8qyGg3CAfU7yfS1L6j6", 1),
-            ("Gxn9LvBQFCrpfoPjLoj39UApjGEoJKwrzoiZRLb61BMQ", 0),
-            ("EBqW4oWAeKqZf6vEoRUCJtw5s7JVHmjYcgr7mm4B6ZmN", 1),
-            ("JCJn11sgsUqF9LbrPdycCfVyDT7JWNnC15jhwCEvhXsB", 1),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0),
-            ("auth9SigNpDKz4sJJ1DfCTuZrZNSAgh9sFD3rboVmgg", 0),
-            ("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s", 0),
-            ("Sysvar1nstructions1111111111111111111111111", 0),
-            ("TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp", 0)
-    ];
-    const BH: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
-
-    fn setup(floor: u128) -> Extension {
-        let mut g = grant();
-        g.sol = Some(SolGrant { self_address: ME.into(), venues: vec![SolVenue { program: sol::TENSOR.into(), scope: sol::TENSOR.into() }], recipients: vec![], nft_floor: U128(floor), perps: vec![] });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(100_000_000) });
-        g.caps.push(Cap { asset: "nft:solana".into(), daily: U128(2) });
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    fn ix(data: &str, accts: &[(&str, u8)]) -> serde_json::Value {
-        let a: Vec<_> = accts.iter().map(|(k, r)| serde_json::json!({ "pubkey": k, "signer": r & 2 != 0, "writable": r & 1 != 0 })).collect();
-        serde_json::json!({ "program": sol::TENSOR, "data": data, "accounts": a })
-    }
-    /// The ATA bumps (findProgramAddressSync) for the two mints.
-    fn run(c: &Extension, i: serde_json::Value, mint: &str, bump: u8) -> Result<(), &'static str> {
-        let a = serde_json::json!({ "type": "sol_tx", "recent_blockhash": BH, "instructions": [i],
-            "atas": [{ "owner": ME, "mint": mint, "token_program": sol::TOKEN, "bump": bump }] });
-        try_action(c, a, NOW + 1000)
-    }
-    fn bump_for(mint: &str, ata: &str) -> u8 {
-        (0..=255u8).rev().find(|b| sol::fmt(&sol::ata(&sol::b58(ME).unwrap(), &sol::b58(mint).unwrap(), &sol::b58(sol::TOKEN).unwrap(), *b)) == ata).expect("bump")
-    }
-
-    #[test]
-    fn buy_into_own_account() {
-        let b = bump_for(BUY[5].0, BUY[2].0);
-        run(&setup(0), ix(BUY_DATA, &BUY), BUY[5].0, b).unwrap();
-        // Delivered to someone else's token account: refused.
-        let mut other = BUY;
-        other[1] = ("AeqRJJ98xwDKoX65cwLQhzsYLEzwLBjAgKuwV8ciiUKB", 0);
-        assert_eq!(run(&setup(0), ix(BUY_DATA, &other), BUY[5].0, b), Err("venue call sends the result to someone else"));
-    }
-
-    #[test]
-    fn buy_counts_price_fees_and_royalties() {
-        // 0.01 SOL, 3% fees, 100% royalty share, a token account, the fee:
-        // with a 0.03 SOL cap that fits; at 0.015 it doesn't.
-        let b = bump_for(BUY[5].0, BUY[2].0);
-        let c = setup(0);
-        run(&c, ix(BUY_DATA, &BUY), BUY[5].0, b).unwrap();
-        let mut g = grant();
-        g.sol = Some(SolGrant { self_address: ME.into(), venues: vec![SolVenue { program: sol::TENSOR.into(), scope: sol::TENSOR.into() }], recipients: vec![], nft_floor: U128(0), perps: vec![] });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(15_000_000) });
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        assert_eq!(run(&c, ix(BUY_DATA, &BUY), BUY[5].0, b), Err("over the daily cap"));
-    }
-
-    #[test]
-    fn list_needs_floor() {
-        let b = bump_for(LIST[4].0, LIST[1].0);
-        run(&setup(50_000_000), ix(LIST_DATA, &LIST), LIST[4].0, b).unwrap();
-        assert_eq!(run(&setup(50_000_001), ix(LIST_DATA, &LIST), LIST[4].0, b), Err("listing price below the floor"));
-        assert_eq!(run(&setup(0), ix(LIST_DATA, &LIST), LIST[4].0, b), Err("listing price below the floor"));
-    }
-
-    #[test]
-    fn list_to_private_buyer_refused() {
-        let b = bump_for(LIST[4].0, LIST[1].0);
-        // private_taker = Some(the seller): bytes 18.. become 01 + key.
-        let mut d = hex::decode(LIST_DATA).unwrap();
-        let taker = sol::b58("AeqRJJ98xwDKoX65cwLQhzsYLEzwLBjAgKuwV8ciiUKB").unwrap();
-        d.splice(18..19, [vec![1u8], taker.to_vec()].concat());
-        assert_eq!(run(&setup(1), ix(&hex::encode(d), &LIST), LIST[4].0, b), Err("no private buyer"));
-    }
-}
 
 mod xrp_ledger {
     use super::*;
@@ -1861,7 +1596,7 @@ mod intents_topup {
     fn solana_origin() {
         let (q, s) = fixture("sol");
         let mut g = grant();
-        g.sol = Some(rules::SolGrant { self_address: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM".into(), venues: vec![], recipients: vec![], nft_floor: U128(0), perps: vec![] });
+        g.sol = Some(rules::SolGrant { self_address: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM".into(), venues: vec![], recipients: vec![], nft_floor: U128(0) });
         ctx(owner(), NearToken::ZERO, T);
         let d = intents::check(&g, &q, &s, 1_794_542_933_875 + 1000, &wallet()).unwrap();
         assert_eq!(d.spend, "sol");
@@ -1928,75 +1663,6 @@ mod cardano_pay {
 
     fn get(c: &Extension) -> Session {
         c.get_session(wallet(), "agent-1".into()).unwrap()
-    }
-}
-
-// ---- Jupiter (sol.rs): a real swap from Jupiter's API for the demo
-// account (0.1 SOL to USDC, direct route, legacy transaction), 13 November
-// 2026; the same swap ran on a Surfpool fork of mainnet. ----
-mod jupiter_swap {
-    use super::*;
-    use crate::rules::{SolGrant, SolVenue};
-
-    const JUP: &str = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
-
-    fn fixture() -> (String, serde_json::Value) {
-        let v: serde_json::Value = serde_json::from_str(include_str!("testdata/jupiter-swap.json")).unwrap();
-        (v["self_address"].as_str().unwrap().to_string(), v["action"].clone())
-    }
-    fn setup(venue: bool) -> Extension {
-        let (me, _) = fixture();
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.sol = Some(SolGrant { self_address: me, venues: if venue { vec![SolVenue { program: JUP.into(), scope: JUP.into() }] } else { vec![] }, recipients: vec![], nft_floor: U128(0), perps: vec![] });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(1_000_000_000) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    fn swap_ix(a: &mut serde_json::Value) -> &mut serde_json::Value {
-        a["instructions"].as_array_mut().unwrap().iter_mut().find(|i| i["program"] == JUP).unwrap()
-    }
-    /// Sets byte `from_end` (counted from the end) of the swap's data.
-    fn set_tail(a: &mut serde_json::Value, from_end: usize, b: u8) {
-        let ix = swap_ix(a);
-        let mut d = hex::decode(ix["data"].as_str().unwrap()).unwrap();
-        let n = d.len();
-        d[n - from_end] = b;
-        ix["data"] = serde_json::json!(hex::encode(d));
-    }
-
-    #[test]
-    fn real_swap_passes() {
-        let (_, a) = fixture();
-        let s = setup(true).get_session(wallet(), "agent-1".into()).unwrap();
-        let act: Action = serde_json::from_value(a).unwrap();
-        let p = rules::check(&s, &act, Mode::Direct, NOW + 1000, &wallet(), &ext(), &signer()).unwrap();
-        // 0.1 SOL in, plus the two new token accounts' rent and the fee.
-        let sol = p.spends.iter().find(|(x, _)| x == "sol").unwrap().1;
-        assert!(sol > 100_000_000 && sol < 110_000_000, "{sol}");
-    }
-
-    #[test]
-    fn refusals() {
-        let (_, a) = fixture();
-        let c = setup(true);
-        // Output to someone else's token account.
-        let mut x = a.clone();
-        swap_ix(&mut x)["accounts"][3]["pubkey"] = serde_json::json!("HH7S29UZLn5CSkrT6JtPRShtQtfqrBCqGz5rzqHFkLtE");
-        assert!(try_action(&c, x, NOW + 1000).is_err());
-        // A platform fee (the last byte).
-        let mut x = a.clone();
-        set_tail(&mut x, 1, 50);
-        assert_eq!(try_action(&c, x, NOW + 1000), Err("no platform fee"));
-        // Slippage over 3% (the two bytes before it: 500 bps).
-        let mut x = a.clone();
-        set_tail(&mut x, 3, 0xf4);
-        set_tail(&mut x, 2, 0x01);
-        assert_eq!(try_action(&c, x, NOW + 1000), Err("slippage over 3%"));
-        // No Jupiter venue on the grant.
-        assert_eq!(try_action(&setup(false), a, NOW + 1000), Err("not an allowed venue"));
     }
 }
 
@@ -2317,229 +1983,6 @@ mod aster_perps {
     }
 }
 
-// ---- Phoenix (sol.rs): SOL/USDC swaps; the same layout ran on the Surfpool fork ----
-mod phoenix_swap {
-    use super::*;
-    use crate::rules::{SolGrant, SolVenue};
-
-    const PHX: &str = "PhoeNiXZ8ByJGLkxNfZRnkUfjvmuYqLR89jjFHGqdXY";
-    const MARKET: &str = "4DoNfFBfF7UokCC2FQzriy7yHK6DY6NVdYpuekQ5pRgg";
-
-    /// The account and its wSOL and USDC token accounts, from the Jupiter fixture.
-    fn me_and_atas() -> (String, serde_json::Value) {
-        let v: serde_json::Value = serde_json::from_str(include_str!("testdata/jupiter-swap.json")).unwrap();
-        (v["self_address"].as_str().unwrap().to_string(), v["action"]["atas"].clone())
-    }
-    fn setup() -> Extension {
-        let (me, _) = me_and_atas();
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        g.sol = Some(SolGrant { self_address: me, venues: vec![SolVenue { program: PHX.into(), scope: MARKET.into() }], recipients: vec![], nft_floor: U128(0), perps: vec![] });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(1_000_000_000) });
-        g.caps.push(Cap { asset: "spl:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".into(), daily: U128(10_000_000) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c
-    }
-    /// Swap with an IOC packet: side, no price limit, base and quote lots.
-    fn swap(side: u8, base: u64, quote: u64, quote_account: Option<&str>) -> serde_json::Value {
-        let (me, atas) = me_and_atas();
-        let wsol_ata = sol::fmt(&sol::ata(&sol::b58(&me).unwrap(), &sol::b58("So11111111111111111111111111111111111111112").unwrap(), &sol::b58("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").unwrap(), atas[0]["bump"].as_u64().unwrap() as u8));
-        let usdc_ata = sol::fmt(&sol::ata(&sol::b58(&me).unwrap(), &sol::b58("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v").unwrap(), &sol::b58("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").unwrap(), atas[1]["bump"].as_u64().unwrap() as u8));
-        let mut d = vec![0u8, 2, side, 0];
-        d.extend(base.to_le_bytes());
-        d.extend(quote.to_le_bytes());
-        d.extend([0u8; 8 + 8]); // min fills
-        d.extend([1u8, 0]); // self-trade behaviour, no match limit
-        d.extend([0u8; 16]); // client order id
-        d.extend([0u8, 0, 0]); // only deposited funds: no; no slot or time limit
-        let acc = |k: &str, s: bool, w: bool| serde_json::json!({ "pubkey": k, "signer": s, "writable": w });
-        let accounts = vec![
-            acc(PHX, false, false), acc("7aDTsspkQNGKmrexAN7FLx9oxU3iPczSSvHNggyuqYkR", false, false), acc(MARKET, false, true), acc(&me, true, false),
-            acc(&wsol_ata, false, true), acc(quote_account.unwrap_or(&usdc_ata), false, true),
-            acc("8g4Z9d6PqGkgH31tMW6FwxGhwYJrXpxZHQrkikpLJKrG", false, true), acc("3HSYXeGc3LjEPCuzoNDjQN37F1ebsSiR4CqXVqQCdekZ", false, true),
-            acc("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false, false),
-        ];
-        serde_json::json!({ "type": "sol_tx", "recent_blockhash": "11111111111111111111111111111111", "atas": atas,
-            "instructions": [{ "program": PHX, "accounts": accounts, "data": hex::encode(d) }] })
-    }
-
-    #[test]
-    fn phoenix_rules() {
-        let c = setup();
-        let s = c.get_session(wallet(), "agent-1".into()).unwrap();
-        let check = |a: serde_json::Value| rules::check(&s, &serde_json::from_value(a).unwrap(), Mode::Direct, NOW + 1000, &wallet(), &ext(), &signer()).map(|p| p.spends);
-        // Sell 100 base lots (0.1 SOL), buy with 2 USDC; plus the 5,000-lamport fee.
-        assert_eq!(check(swap(1, 100, 0, None)).unwrap(), vec![("sol".to_string(), 100_000_000 + 5_000)]);
-        let spends = check(swap(0, 0, 2_000_000, None)).unwrap();
-        assert_eq!(spends[0], ("spl:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v".to_string(), 2_000_000));
-        // A buy budgeted in base lots, a sell in quote lots: refused.
-        assert_eq!(check(swap(0, 50, 0, None)), Err("buy in quote lots, sell in base lots"));
-        assert_eq!(check(swap(1, 0, 5, None)), Err("buy in quote lots, sell in base lots"));
-        // Proceeds to someone else's account.
-        assert_eq!(check(swap(1, 100, 0, Some("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"))), Err("venue call sends the result to someone else"));
-        // Over the 10 USDC cap.
-        assert_eq!(check(swap(0, 0, 20_000_000, None)), Err("over the daily cap"));
-    }
-}
-
-/// Phoenix perps, from actions the demo agent built against a fork of
-/// mainnet (agent/phoenix-perps.mjs, FIXTURE_DIR).
-mod phoenix_perps {
-    use super::*;
-    use crate::perps::{PerpsDesk, PerpsMarket};
-    use crate::rules::SolGrant;
-    use near_sdk::json_types::U64;
-
-    const SOL_PERP: &str = "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2";
-    const USDC: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-
-    fn fixture(name: &str) -> (String, String, serde_json::Value) {
-        let text = match name {
-            "deposit" => include_str!("testdata/perps-deposit.json"),
-            "open" => include_str!("testdata/perps-open.json"),
-            "trade" => include_str!("testdata/perps-trade.json"),
-            "close" => include_str!("testdata/perps-close.json"),
-            "withdraw" => include_str!("testdata/perps-withdraw.json"),
-            "too-big" => include_str!("testdata/perps-too-big.json"),
-            "other-market" => include_str!("testdata/perps-other-market.json"),
-            "no-limit" => include_str!("testdata/perps-no-limit.json"),
-            "trader-withdraw" => include_str!("testdata/perps-trader-withdraw.json"),
-            "authority-order" => include_str!("testdata/perps-authority-order.json"),
-            "delegate-stranger" => include_str!("testdata/perps-delegate-stranger.json"),
-            "withdraw-stranger" => include_str!("testdata/perps-withdraw-stranger.json"),
-            _ => unreachable!(),
-        };
-        let v: serde_json::Value = serde_json::from_str(text).unwrap();
-        (v["self_address"].as_str().unwrap().into(), v["trader_key"].as_str().unwrap().into(), v["action"].clone())
-    }
-    fn session(desk: bool) -> Session {
-        let (me, key, _) = fixture("deposit");
-        ctx(owner(), NearToken::ZERO, NOW);
-        let mut c = Extension::new(owner(), signer(), DELAY);
-        let mut g = grant();
-        let perps = if desk { vec![PerpsDesk { sub: 1, trader_key: key, markets: vec![PerpsMarket { market: SOL_PERP.into(), max_base_lots: U64(1000) }] }] } else { vec![] };
-        g.sol = Some(SolGrant { self_address: me, venues: vec![], recipients: vec![], nft_floor: U128(0), perps });
-        g.caps.push(Cap { asset: "sol".into(), daily: U128(1_000_000_000) });
-        g.caps.push(Cap { asset: format!("spl:{USDC}"), daily: U128(100_000_000) });
-        g.caps.push(Cap { asset: format!("phoenix:{SOL_PERP}"), daily: U128(5_000) });
-        ctx(wallet(), GRANT_DEPOSIT, NOW);
-        c.grant_session("agent-1".into(), g);
-        c.get_session(wallet(), "agent-1".into()).unwrap()
-    }
-    fn run(s: &Session, a: serde_json::Value) -> Result<rules::Plan, &'static str> {
-        let act: Action = serde_json::from_value(a).unwrap();
-        rules::check(s, &act, Mode::Direct, NOW + 1000, &wallet(), &ext(), &signer())
-    }
-    fn refused(s: &Session, a: serde_json::Value) -> &'static str {
-        match run(s, a) {
-            Err(e) => e,
-            Ok(_) => panic!("passed"),
-        }
-    }
-    fn spend(p: &rules::Plan, asset: &str) -> u128 {
-        p.spends.iter().find(|(x, _)| x == asset).map(|x| x.1).unwrap_or(0)
-    }
-
-    #[test]
-    fn the_desk_flow_passes() {
-        let s = session(true);
-        let p = run(&s, fixture("deposit").2).unwrap();
-        assert_eq!(spend(&p, &format!("spl:{USDC}")), 40_000_000);
-        let rules::Kind::Eddsa { path, .. } = &p.kind else { panic!() };
-        assert_eq!(path, "solana");
-        run(&s, fixture("open").2).unwrap();
-        let p = run(&s, fixture("withdraw").2).unwrap();
-        assert_eq!(spend(&p, &format!("spl:{USDC}")), 0);
-        for t in ["trade", "close"] {
-            let p = run(&s, fixture(t).2).unwrap();
-            let rules::Kind::Eddsa { path, .. } = &p.kind else { panic!() };
-            assert_eq!(path, "phoenix-1");
-            assert_eq!(spend(&p, &format!("phoenix:{SOL_PERP}")), 50);
-        }
-    }
-
-    #[test]
-    fn no_desk_no_phoenix() {
-        let s = session(false);
-        assert_eq!(refused(&s, fixture("deposit").2), "not an allowed venue");
-        assert_eq!(refused(&s, fixture("trade").2), "a subaccount the grant doesn't list");
-    }
-
-    #[test]
-    fn refusals() {
-        let s = session(true);
-        for (f, why) in [
-            ("too-big", "order larger than the grant allows"),
-            ("other-market", "not an allowed market"),
-            ("no-limit", "an order needs a limit price"),
-            ("trader-withdraw", "only immediate-or-cancel orders"),
-            ("authority-order", "orders go through the trading key"),
-            ("delegate-stranger", "delegates only to the account's own trading key"),
-            ("withdraw-stranger", "not the account's own token account"),
-        ] {
-            assert_eq!(refused(&s, fixture(f).2), why, "{f}");
-        }
-    }
-
-    /// Index of the first instruction of `program` whose data starts with `prefix`.
-    fn find(a: &serde_json::Value, program: &str, prefix: &str) -> usize {
-        a["instructions"].as_array().unwrap().iter().position(|i| i["program"] == program && i["data"].as_str().unwrap().starts_with(prefix)).unwrap()
-    }
-
-    #[test]
-    fn ember_approval_must_be_used_up() {
-        let s = session(true);
-        let mut a = fixture("withdraw").2;
-        let i = find(&a, sol::TOKEN, "04");
-        let mut d = hex::decode(a["instructions"][i]["data"].as_str().unwrap()).unwrap();
-        d[1] = d[1].wrapping_add(1);
-        a["instructions"][i]["data"] = serde_json::json!(hex::encode(d));
-        assert_eq!(refused(&s, a), "an approval to Ember must be used up by an unwrap in the same transaction");
-    }
-
-    #[test]
-    fn orders_only_on_the_granted_subaccount() {
-        let s = session(true);
-        // The trading key's order on the cross account (0) instead.
-        let mut a = fixture("trade").2;
-        a["sub"] = serde_json::json!(0);
-        assert_eq!(refused(&s, a), "a subaccount the grant doesn't list");
-        // A wrong bump: another trader account than the subaccount's.
-        let mut a = fixture("trade").2;
-        a["bump"] = serde_json::json!((a["bump"].as_u64().unwrap() + 1) % 256);
-        assert_eq!(refused(&s, a), "an order on the subaccount the grant names, signed by its trading key");
-    }
-
-    #[test]
-    fn subaccounts_hold_one_position() {
-        let s = session(true);
-        let (me, _, open) = fixture("open");
-        // register_trader for subaccount 1: payer, authority, trader account, system program.
-        let child = sol::fmt(&crate::perps::trader_account(&sol::b58(&me).unwrap(), 1, open["traders"][1]["bump"].as_u64().unwrap() as u8));
-        let register = |max: u32| {
-            let mut d = hex::decode("4bf3e0a701053320").unwrap();
-            d.extend(max.to_le_bytes());
-            d.extend([0, 0, 0, 0, 0, 1]);
-            serde_json::json!({ "program": crate::perps::PROGRAM, "data": hex::encode(d), "accounts": [
-                { "pubkey": crate::perps::PROGRAM, "signer": false, "writable": false },
-                { "pubkey": crate::perps::LOG_AUTHORITY, "signer": false, "writable": false },
-                { "pubkey": crate::perps::GLOBAL_CONFIG, "signer": false, "writable": false },
-                { "pubkey": me, "signer": true, "writable": true },
-                { "pubkey": me, "signer": false, "writable": false },
-                { "pubkey": child, "signer": false, "writable": true },
-                { "pubkey": sol::SYSTEM, "signer": false, "writable": false },
-            ]})
-        };
-        let mut a = open.clone();
-        a["instructions"] = serde_json::json!([register(1)]);
-        assert_eq!(spend(&run(&s, a.clone()).unwrap(), "sol"), crate::perps::SUBACCOUNT_RENT + 5_000);
-        a["instructions"] = serde_json::json!([register(128)]);
-        assert_eq!(refused(&s, a), "only the account's own trader accounts");
-    }
-}
-
 // ---- Synthetix (synthetix.rs) ----
 mod synthetix_perps {
     use super::*;
@@ -2710,5 +2153,251 @@ mod synthetix_perps {
         ctx(wallet(), GRANT_DEPOSIT, NOW);
         c.grant_session("agent-1".into(), grant());
         assert_eq!(try_action(&c, order("90000", "0.01"), NOW), Err("Synthetix not allowed"));
+    }
+}
+
+mod olive_options {
+    use super::*;
+    use crate::rules::{SolGrant, SolVenue};
+
+    // Messages built with Olive's SDK (@olive-so/solana-sdk 5.6.0,
+    // buildV14Instruction) and compiled by @solana/web3.js 1.98.4 as v0
+    // messages, protocol and market accounts through a lookup table, as
+    // Olive's API prepares them.
+    const ME: &str = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+    const OLIVE: &str = "xHLiWZQ6dPaw64JtygL1HkqPCRNBWKmmWwLUFv5PyKR";
+    const USDC: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+    fn fx(k: &str) -> serde_json::Value {
+        let v: serde_json::Value = serde_json::from_str(include_str!("olive_fixtures.json")).unwrap();
+        v[k].clone()
+    }
+
+    fn setup(olive: bool) -> Extension {
+        let mut g = grant();
+        g.sol = Some(SolGrant {
+            self_address: ME.into(),
+            venues: if olive { vec![SolVenue { program: OLIVE.into(), scope: OLIVE.into() }] } else { vec![] },
+            recipients: vec![],
+            nft_floor: U128(0),
+        });
+        g.caps.push(Cap { asset: "sol".into(), daily: U128(100_000_000) });
+        g.caps.push(Cap { asset: format!("spl:{USDC}"), daily: U128(50_000_000) });
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), g);
+        c
+    }
+
+    fn tx(c: &Extension, k: &str) -> Result<(), &'static str> {
+        try_action(c, serde_json::json!({ "type": "olive_tx", "message": fx(k), "usdc_bump": fx("usdc_bump") }), NOW + 1000)
+    }
+
+    fn spends(k: &str) -> Vec<(String, u128)> {
+        let g = SolGrant { self_address: ME.into(), venues: vec![SolVenue { program: OLIVE.into(), scope: OLIVE.into() }], recipients: vec![], nft_floor: U128(0) };
+        crate::olive::check_tx(&g, &hex::decode(fx(k).as_str().unwrap()).unwrap(), fx("usdc_bump").as_u64().unwrap() as u8, false).unwrap()
+    }
+
+    #[test]
+    fn buy_sell_redeem_pass() {
+        let c = setup(true);
+        tx(&c, "buy").unwrap();
+        tx(&c, "sell").unwrap();
+        tx(&c, "redeem_close").unwrap();
+    }
+
+    #[test]
+    fn buy_counts_premium_fee_rent_and_priority_fee() {
+        // 25 USDC premium for 1,000,000 units, 400,000 filled: 10 USDC, plus
+        // 7.5% (the quote's fee_bps): 10.75 USDC. SOL: the position's rent,
+        // 5,000 for the signature, 10,000 µ-lamports × 400,000 units = 4,000.
+        let s = spends("buy");
+        assert!(s.contains(&(format!("spl:{USDC}"), 10_750_000)));
+        assert!(s.contains(&("sol".into(), crate::olive::POSITION_RENT + 5_000 + 4_000)));
+        // A sale brings money in: only the fees count.
+        assert_eq!(spends("sell"), vec![("sol".into(), 9_000)]);
+    }
+
+    #[test]
+    fn refusals() {
+        let c = setup(true);
+        assert_eq!(tx(&c, "buy_to_stranger_usdc"), Err("the premium must come from the account's own USDC"));
+        assert_eq!(tx(&c, "buy_collateral"), Err("a buy must be long, with no collateral and a fee within Olive's cap"));
+        assert_eq!(tx(&c, "sell_to_stranger"), Err("the proceeds must go to the account's own USDC"));
+        assert_eq!(tx(&c, "close_to_stranger"), Err("the rent must come back to the account"));
+        assert_eq!(tx(&c, "transfer"), Err("an Olive instruction the extension doesn't allow"));
+        assert_eq!(tx(&c, "other_payer"), Err("the account must be the only signer"));
+        assert_eq!(tx(&c, "two_buys"), Err("one trade per transaction"));
+        // A grant without Olive.
+        assert_eq!(tx(&setup(false), "buy"), Err("not an allowed venue"));
+    }
+
+    #[test]
+    fn buy_over_the_usdc_cap() {
+        // 50 USDC a day: four buys of 10.75 fit, the fifth doesn't.
+        let mut c = setup(true);
+        for n in 1..=4 {
+            exec(&mut c, n, serde_json::json!({ "type": "olive_tx", "message": fx("buy"), "usdc_bump": fx("usdc_bump") }));
+        }
+        assert!(tx(&c, "buy").is_err());
+    }
+
+    #[test]
+    fn sign_in() {
+        let c = setup(true);
+        let text = |host: &str, wallet: &str, extra: &str| format!("Olive API sign-in\nDomain: {host}\nWallet: {wallet}\n{extra}Nonce: 3f9a\nIssued At: 2027-01-01T00:00:00Z");
+        let run = |t: String| try_action(&c, serde_json::json!({ "type": "olive_sign_in", "text": t }), NOW + 1000);
+        run(text("api.olive.ag", ME, "")).unwrap();
+        run(text("devnet-api.olive.ag", ME, &format!("Program: {OLIVE}\n"))).unwrap();
+        assert_eq!(run(text("evil.example", ME, "")), Err("not Olive's sign-in text"));
+        assert_eq!(run(text("api.olive.ag", "11111111111111111111111111111111", "")), Err("the sign-in must name the account"));
+        assert_eq!(run(text("api.olive.ag", ME, &format!("Wallet: {ME}\n"))), Err("the sign-in must name the account"));
+        assert_eq!(run(text("api.olive.ag", ME, "Program: 11111111111111111111111111111111\n")), Err("the sign-in names another program"));
+        assert_eq!(run(format!("{}\u{1}", text("api.olive.ag", ME, ""))), Err("not Olive's sign-in text"));
+        let none = setup(false);
+        assert_eq!(try_action(&none, serde_json::json!({ "type": "olive_sign_in", "text": text("api.olive.ag", ME, "") }), NOW + 1000), Err("not an allowed venue"));
+    }
+}
+
+mod world_markets {
+    use super::*;
+    use crate::rules::{SolGrant, SolVenue};
+
+    // v0 messages compiled by @solana/web3.js 1.98.4. The DFlow instruction
+    // data is copied byte for byte from a World trade on mainnet (its
+    // signature is `real_sig` in the fixtures); "buy" sets its platform fee
+    // scale to 0, "real_app_fee" keeps the app's 100.
+    const ME: &str = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+
+    fn fx(k: &str) -> serde_json::Value {
+        let v: serde_json::Value = serde_json::from_str(include_str!("world_fixtures.json")).unwrap();
+        v[k].clone()
+    }
+
+    fn setup(world: bool) -> Extension {
+        let mut g = grant();
+        g.sol = Some(SolGrant {
+            self_address: ME.into(),
+            venues: if world { vec![SolVenue { program: crate::world::WORLD.into(), scope: crate::world::WORLD.into() }] } else { vec![] },
+            recipients: vec![],
+            nft_floor: U128(0),
+        });
+        g.caps.push(Cap { asset: "sol".into(), daily: U128(100_000_000) });
+        g.caps.push(Cap { asset: format!("spl:{}", crate::world::CASH), daily: U128(100_000_000) });
+        ctx(owner(), NearToken::ZERO, NOW);
+        let mut c = Extension::new(owner(), signer(), DELAY);
+        ctx(wallet(), GRANT_DEPOSIT, NOW);
+        c.grant_session("agent-1".into(), g);
+        c
+    }
+
+    fn tx(c: &Extension, k: &str) -> Result<(), &'static str> {
+        let bump = if k == "sell" { fx("cash_bump") } else { fx("dest_bump") };
+        try_action(c, serde_json::json!({ "type": "world_tx", "message": fx(k), "dest_bump": bump }), NOW + 1000)
+    }
+
+    #[test]
+    fn buy_and_sell_pass() {
+        let c = setup(true);
+        tx(&c, "buy").unwrap();
+        tx(&c, "buy_clear_receiver").unwrap();
+        tx(&c, "sell").unwrap();
+    }
+
+    #[test]
+    fn buy_counts_cash_rent_and_fees() {
+        let g = SolGrant { self_address: ME.into(), venues: vec![SolVenue { program: crate::world::WORLD.into(), scope: crate::world::WORLD.into() }], recipients: vec![], nft_floor: U128(0) };
+        let s = crate::world::check_tx(&g, &hex::decode(fx("buy").as_str().unwrap()).unwrap(), fx("dest_bump").as_u64().unwrap() as u8, false).unwrap();
+        // The mainnet trade's route amount: 3.530741 CASH.
+        assert!(s.contains(&(format!("spl:{}", crate::world::CASH), 3_530_741)));
+        // Rent for the outcome account and the settings, two signatures,
+        // 240,000 µ-lamports × 310,000 units = 74,400.
+        assert!(s.contains(&("sol".into(), crate::world::OUTCOME_ACCOUNT_RENT + crate::world::SETTINGS_RENT + 10_000 + 74_400)));
+    }
+
+    #[test]
+    fn refusals() {
+        let c = setup(true);
+        assert_eq!(tx(&c, "real_app_fee"), Err("no platform fee"));
+        assert_eq!(tx(&c, "high_slippage"), Err("slippage above the limit"));
+        assert_eq!(tx(&c, "receiver_stranger"), Err("winnings must be paid to the account"));
+        assert_eq!(tx(&c, "owner_stranger"), Err("the account must trade and receive the output"));
+        assert_eq!(tx(&c, "no_lander"), Err("the account must be the only signer"));
+        assert_eq!(tx(&c, "stranger_signs"), Err("the account must be the only signer"));
+        assert_eq!(tx(&c, "two_swaps"), Err("one trade per transaction"));
+        assert_eq!(tx(&setup(false), "buy"), Err("not an allowed venue"));
+    }
+}
+
+mod magic_eden {
+    use super::*;
+    use crate::magiceden::{check_tx, BUYER_STATE_RENT, M2, SELLER_STATE_RENT, TOKEN_ACCOUNT_RENT};
+    use crate::rules::{SolGrant, SolVenue};
+
+    // "real" holds four transactions from mainnet (their signatures are in
+    // the fixtures), checked as the wallet that signed them. The rest are
+    // v0 messages compiled by @solana/web3.js 1.98.4 for the test account.
+    const ME: &str = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+
+    fn fx() -> serde_json::Value {
+        serde_json::from_str(include_str!("magiceden_fixtures.json")).unwrap()
+    }
+
+    fn grant(me: &str, floor: u128, venue: bool) -> SolGrant {
+        SolGrant {
+            self_address: me.into(),
+            venues: if venue { vec![SolVenue { program: M2.into(), scope: M2.into() }] } else { vec![] },
+            recipients: vec![],
+            nft_floor: U128(floor),
+        }
+    }
+
+    fn real(k: &str, floor: u128) -> Result<Vec<(String, u128)>, &'static str> {
+        let f = fx();
+        let r = &f["real"][k];
+        check_tx(&grant(r["wallet"].as_str().unwrap(), floor, true), &hex::decode(r["message"].as_str().unwrap()).unwrap(), 0, false)
+    }
+
+    fn ours(k: &str) -> Result<Vec<(String, u128)>, &'static str> {
+        let f = fx();
+        check_tx(&grant(ME, 1, true), &hex::decode(f[k].as_str().unwrap()).unwrap(), f["nft_bump"].as_u64().unwrap() as u8, false)
+    }
+
+    #[test]
+    fn real_listings_pass_above_the_floor() {
+        for k in ["sell", "mip1_sell", "core_sell"] {
+            let s = real(k, 1).unwrap();
+            assert!(s.contains(&("nft:solana".into(), 1)), "{k}");
+            assert_eq!(real(k, u64::MAX as u128), Err("listing price below the floor"), "{k}");
+            assert_eq!(real(k, 0), Err("listing price below the floor"), "{k}");
+        }
+    }
+
+    #[test]
+    fn real_core_buy_counts_the_deposit() {
+        let s = real("core_buy", 1).unwrap();
+        // deposit 0.417584998 SOL, the buyer's trade state, two signatures
+        // and 47,751 µ-lamports × 184,906 units (rounded up).
+        assert_eq!(s, vec![("sol".to_string(), 417_584_998 + BUYER_STATE_RENT + 10_000 + 8_830)]);
+    }
+
+    #[test]
+    fn our_buys_and_cancels() {
+        let s = ours("buy_spl").unwrap();
+        assert_eq!(s, vec![("sol".to_string(), 1_020_000_000 + BUYER_STATE_RENT + TOKEN_ACCOUNT_RENT + 10_000)]);
+        ours("cancel").unwrap();
+        let _ = SELLER_STATE_RENT;
+    }
+
+    #[test]
+    fn refusals() {
+        assert_eq!(ours("buy_to_stranger"), Err("the NFT must go to the account's own token account"));
+        assert_eq!(ours("core_buy_token_payment"), Err("only SOL purchases"));
+        let f = fx();
+        let sell = hex::decode(f["real"]["sell"]["message"].as_str().unwrap()).unwrap();
+        assert_eq!(check_tx(&grant(ME, 1, true), &sell, 0, false), Err("the account must pay the fee"));
+        let w = f["real"]["sell"]["wallet"].as_str().unwrap();
+        assert_eq!(check_tx(&grant(w, 1, false), &sell, 0, false), Err("not an allowed venue"));
     }
 }

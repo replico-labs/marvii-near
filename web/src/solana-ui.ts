@@ -9,23 +9,41 @@
 // on any device. If someone else already took that ID, the page moves to the
 // next one (up to eight).
 //
-// First version: SOL payments only, up to a daily limit, through the System
-// Program. Token limits and venues come next.
+// A grant: daily limits in SOL and USDC, who it may pay (Swig's destination
+// limits: once listed, every payment must go to a listed address), and on
+// mainnet the venues it may use (Jupiter, Jito, Kamino). Swig refuses any
+// token leaving the account without a limit for it, so anything not chosen
+// here stays put. The user adds SOL through the existing Solana send form.
 
 import * as sol from './solana';
 import * as P from './perm-ui';
 import { SCREENS } from './screens';
 import type { EvmContext } from './smart-ui';
 
-export type SolContext = EvmContext;
+export type SolContext = EvmContext & { fundSolana?: (to: string) => void };
 
 const RPC = 'https://api.devnet.solana.com';
 const EXPLORER = 'https://explorer.solana.com';
 const CLUSTER = '?cluster=devnet';
 const LAMPORTS = 1_000_000_000n;
 const DAY_SLOTS = 216_000n; // about a day
+const MAINNET = RPC.includes('mainnet');
+/** Venues stay closed until Marvii's Solana rules program checks each call
+ *  (docs/solana-policy.md): allowing a program through Swig alone allows any
+ *  call to it, capped only by the daily limits. */
+const VENUES_OPEN = false;
+/** USDC on devnet: a 6-decimal SPL mint (checked on-chain 31 December 2026; Circle's
+ *  docs, which name it, weren't reachable to confirm). Mainnet: Circle's USDC. */
+const USDC = MAINNET ? 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' : '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+const USDC_DECIMALS = 6;
+/** Venues an agent may use, mainnet only (the programs the NEAR extension's Solana rules name). */
+const VENUES = [
+  { id: 'jupiter', name: 'Jupiter', what: 'Token swaps', programs: ['JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'] },
+  { id: 'jito', name: 'Jito', what: 'Liquid staking: SOL for JitoSOL', programs: ['SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy'] },
+  { id: 'kamino', name: 'Kamino', what: 'Lending', programs: ['KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD'] },
+];
 
-type Stored = { swig: string; wallet: string; roleId: number; agent: string; label: string; daily: string; at: number };
+type Stored = { swig: string; wallet: string; roleId: number; agent: string; label: string; daily: string; usdc?: string; recipients?: string[]; venues?: string[]; at: number };
 
 const storeKey = (wallet: string) => `marvii.sol.agents.${wallet}`;
 const loadStored = (wallet: string): Stored[] => {
@@ -113,17 +131,25 @@ async function assertion(ctx: SolContext, hash: Uint8Array): Promise<sol.Asserti
 
 const txLink = (sig: string) => [{ chain: 'Solana', hash: sig, href: `${EXPLORER}/tx/${sig}${CLUSTER}` }];
 
-/** SOL left in today's limit, from the agent's permissions (state/src/action/sol_recurring_limit.rs). */
-function dailyLeft(role: sol.Role): { cap: bigint; left: bigint } | null {
-  const p = role.permissions;
-  const v = new DataView(p.buffer, p.byteOffset, p.byteLength);
-  for (let o = 0; o + 8 <= p.length; ) {
-    const type = v.getUint16(o, true);
-    const len = v.getUint16(o + 2, true);
-    if (type === 2 && len >= 32) return { cap: v.getBigUint64(o + 8, true), left: v.getBigUint64(o + 32, true) };
-    o = v.getUint32(o + 4, true);
-  }
-  return null;
+/** A decimal amount in base units, or null when empty. */
+function units(text: string, decimals: number, what: string): bigint | null {
+  const t = text.trim();
+  if (!t) return null;
+  if (!new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`).test(t) || Number(t) <= 0) throw new Error(`${what}: an amount like 0.01.`);
+  const [whole, frac = ''] = t.split('.');
+  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, '0'));
+}
+const unitsText = (n: bigint, decimals: number) => (Number(n) / 10 ** decimals).toFixed(decimals).replace(/\.?0+$/, '');
+
+/** What a grant allows, in the words its card and page show. */
+function rulesOf(s: Pick<Stored, 'daily' | 'usdc' | 'recipients' | 'venues'>): { name: string; what: string }[] {
+  const pay = s.recipients?.length ? `only to ${s.recipients.length} saved address${s.recipients.length === 1 ? '' : 'es'}` : 'to anyone';
+  return [
+    ...(s.daily ? [{ name: 'Send SOL', what: `Up to ${s.daily} SOL a day, ${pay}` }] : []),
+    ...(s.usdc ? [{ name: 'Send USDC', what: `Up to ${s.usdc} USDC a day, ${pay}` }] : []),
+    ...VENUES.filter((v) => s.venues?.includes(v.id)).map((v) => ({ name: v.name, what: `${v.what}, within the limits above` })),
+    { name: 'Lasts', what: 'Until you revoke it' },
+  ];
 }
 
 const lamportsText = (n: bigint) => {
@@ -161,7 +187,7 @@ export async function solCards(ctx: SolContext): Promise<SolCard[]> {
         name: s.label,
         kind: 'Agent on Solana',
         used: '',
-        limits: [`Send up to ${s.daily} SOL a day`, on ? 'active' : 'ended'],
+        limits: [...rulesOf(s).slice(0, 2).map((r) => r.name), on ? 'active' : 'ended'],
       };
     })
     .sort((a, b) => b.at - a.at);
@@ -183,12 +209,20 @@ export async function drawSolNew(ctx: SolContext, box: HTMLElement) {
     box.innerHTML = P.note(`Agents on Solana aren't available right now: ${ctx.esc((e as Error).message)}`, false);
     return;
   }
+  const venues = MAINNET && VENUES_OPEN
+    ? `${P.label('Where it can act')}${P.card(VENUES.map((v, i) => P.tick('venue', v.id, ctx.esc(v.name), `${ctx.esc(v.what)} · Solana`, { on: false, last: i === VENUES.length - 1 })).join(''))}`
+    : P.note('Swaps, staking and lending (Jupiter, Jito, Kamino) open once Marvii\'s Solana rules check each call.', false);
   box.innerHTML = `<form id="sol-grant" novalidate>
 ${P.label('Who')}${P.card(
     P.field('label', 'Name', { value: 'Payments agent', max: 64 }) + P.field('agent', "Agent's key (a Solana address)", { mono: true, placeholder: 'Base58 address', last: true }),
   )}
-${P.label('Limits, checked on-chain')}${P.card(P.limit('daily', 'Send a day', { value: '0.01', unit: 'SOL', mode: 'decimal', last: true }), '4px 16px')}
-${P.note('It may only send SOL from your Solana agent account, up to this a day. It can never change your passkey or call anything else.', false)}
+${venues}
+${P.label('Limits, checked on-chain')}${P.card(
+    P.limit('daily', 'Spend a day', { value: '0.01', unit: 'SOL', mode: 'decimal' }) + P.limit('usdc', 'Spend a day', { unit: 'USDC', mode: 'decimal', last: true }),
+    '4px 16px',
+  )}
+${P.note('Empty means none of that token. Anything else in your account stays put.', false)}
+${P.label('Who it may pay')}${P.card(P.field('recipients', 'Addresses, comma-separated. Leave empty for anyone, within the limits.', { placeholder: 'Base58 address', mono: true, last: true }))}
 ${P.primary('Review', 'sol-review')}
 ${P.note(P.NEVER)}
 </form>`;
@@ -197,37 +231,80 @@ ${P.note(P.NEVER)}
     e.preventDefault();
     try {
       const f = new FormData(form);
+      const isAddress = (a: string) => {
+        try {
+          sol.pubkey(a);
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const agent = String(f.get('agent')).trim();
-      try {
-        sol.pubkey(agent);
-      } catch {
-        throw new Error("The agent's key must be a Solana address.");
+      if (!isAddress(agent)) throw new Error("The agent's key must be a Solana address.");
+      const own = [found.swig, found.wallet, feePayer];
+      if (own.includes(agent)) throw new Error("The agent's key can't be one of your own accounts.");
+      const daily = units(String(f.get('daily') ?? ''), 9, 'SOL a day');
+      const usdc = units(String(f.get('usdc') ?? ''), USDC_DECIMALS, 'USDC a day');
+      if (!daily && !usdc) throw new Error('Set a daily limit in SOL or USDC.');
+      const recipients = [...new Set(String(f.get('recipients') ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
+      for (const r of recipients) {
+        if (!isAddress(r)) throw new Error(`Not a Solana address: ${r}`);
+        if (own.includes(r)) throw new Error('A recipient can\'t be one of your own accounts.');
       }
-      if ([found.swig, found.wallet, feePayer].includes(agent)) throw new Error("The agent's key can't be one of your own accounts.");
-      const dailyText = String(f.get('daily')).trim();
-      if (!/^\d+(\.\d{1,9})?$/.test(dailyText) || Number(dailyText) <= 0) throw new Error('A daily limit in SOL, like 0.01.');
-      const [whole, frac = ''] = dailyText.split('.');
-      const daily = BigInt(whole) * LAMPORTS + BigInt(frac.padEnd(9, '0'));
+      if (recipients.length > 8) throw new Error('At most 8 recipients.');
+      const venues = f.getAll('venue').map(String);
+      if (venues.length && recipients.length) throw new Error('With a list of who it may pay, it can only make payments: swaps and the other venues pay other accounts. Choose one or the other.');
       const name = String(f.get('label')).trim().slice(0, 64) || 'Agent';
       ctx.status('');
-      offer(ctx, found, feePayer, { agent, daily, dailyText, name });
+      offer(ctx, found, feePayer, {
+        agent, name, daily, usdc, recipients, venues,
+        dailyText: daily ? unitsText(daily, 9) : '',
+        usdcText: usdc ? unitsText(usdc, USDC_DECIMALS) : '',
+      });
     } catch (err) {
       ctx.status((err as Error).message, 'error');
     }
   };
 }
 
-type Ready = { agent: string; daily: bigint; dailyText: string; name: string };
+type Ready = { agent: string; name: string; daily: bigint | null; usdc: bigint | null; dailyText: string; usdcText: string; recipients: string[]; venues: string[] };
+
+/** The grant as Swig permissions. */
+async function permissionsOf(g: Ready): Promise<sol.Permission[]> {
+  const w = DAY_SLOTS;
+  const out: sol.Permission[] = [];
+  if (g.daily) {
+    out.push({ kind: 'solRecurringLimit', amount: g.daily, window: w });
+    for (const r of g.recipients) out.push({ kind: 'solRecurringDestinationLimit', destination: r, amount: g.daily, window: w });
+    out.push({ kind: 'program', programId: sol.SYSTEM_PROGRAM });
+  }
+  if (g.usdc) {
+    out.push({ kind: 'tokenRecurringLimit', mint: USDC, amount: g.usdc, window: w });
+    for (const r of g.recipients) out.push({ kind: 'tokenRecurringDestinationLimit', mint: USDC, destination: await sol.tokenAccount(r, USDC), amount: g.usdc, window: w });
+    out.push({ kind: 'program', programId: sol.TOKEN_PROGRAM });
+  }
+  if (g.venues.length) out.push({ kind: 'program', programId: sol.ASSOCIATED_TOKEN_PROGRAM });
+  for (const v of VENUES.filter((x) => g.venues.includes(x.id))) for (const p of v.programs) out.push({ kind: 'program', programId: p });
+  // Each program once.
+  const seen = new Set<string>();
+  return out.filter((p) => p.kind !== 'program' || (!seen.has(p.programId) && (seen.add(p.programId), true)));
+}
 
 function offer(ctx: SolContext, found: Found, feePayer: string, g: Ready) {
+  const pay = g.recipients.length;
   const inner = ctx.grantView({
     name: g.name,
-    sub: 'wants to send SOL for you on Solana',
+    sub: 'wants to act for you on Solana',
     linkNote: '',
-    where: [['Payments', 'Send SOL · Solana']],
+    where: [
+      ...(g.daily || g.usdc ? [['Payments', `Send ${[g.daily && 'SOL', g.usdc && 'USDC'].filter(Boolean).join(' and ')} · Solana`] as [string, string]] : []),
+      ...VENUES.filter((v) => g.venues.includes(v.id)).map((v) => [v.name, `${v.what} · Solana`] as [string, string]),
+    ],
     refusedBy: 'Your Solana account refuses it',
     limits: [
-      ['Daily limit', ctx.esc(`${g.dailyText} SOL`)],
+      ...(g.daily ? [['Daily limit', ctx.esc(`${g.dailyText} SOL`)] as [string, string]] : []),
+      ...(g.usdc ? [['Daily limit', ctx.esc(`${g.usdcText} USDC`)] as [string, string]] : []),
+      ['Send funds to', pay ? `${pay} saved address${pay === 1 ? '' : 'es'}` : 'Anyone, within the limits'],
       ['Lasts', 'Until you revoke it'],
       ['Uses funds at', `<span class="mono">${ctx.esc(short(found.wallet))}</span>`],
       ['Network fee', 'Paid by Marvii'],
@@ -238,29 +315,20 @@ function offer(ctx: SolContext, found: Found, feePayer: string, g: Ready) {
     const key = passkeyKey(ctx);
     const ixs: sol.Instruction[] = [];
     if (!found.created) ixs.push((await sol.createWallet({ id: found.id, payer: feePayer, passkey: key })).ix);
-    const op = sol.addAgent({
-      swig: found.swig,
-      payer: feePayer,
-      agent: g.agent,
-      permissions: [
-        { kind: 'solRecurringLimit', amount: g.daily, window: DAY_SLOTS },
-        { kind: 'program', programId: sol.SYSTEM_PROGRAM },
-      ],
-      actingRole: 0,
-      slot: await slot(),
-      counter: found.counter + 1,
-      passkey: key,
-    });
+    const op = sol.addAgent({ swig: found.swig, payer: feePayer, agent: g.agent, permissions: await permissionsOf(g), actingRole: 0, slot: await slot(), counter: found.counter + 1, passkey: key });
     ixs.push(...(await op.finish(await assertion(ctx, op.hash))));
     sent();
     const sig = await relay(ctx, feePayer, ixs);
     const roles = sol.parseWallet((await accountData(found.swig))!).roles;
     const role = roles.filter((r) => r.key === g.agent).pop();
     if (!role) throw new Error('Solana confirmed it, but the agent is not on the account.');
-    saveStored(ctx.wallet, [...loadStored(ctx.wallet), { swig: found.swig, wallet: found.wallet, roleId: role.id, agent: g.agent, label: g.name, daily: g.dailyText, at: Date.now() }]);
+    saveStored(ctx.wallet, [
+      ...loadStored(ctx.wallet),
+      { swig: found.swig, wallet: found.wallet, roleId: role.id, agent: g.agent, label: g.name, daily: g.dailyText, usdc: g.usdcText || undefined, recipients: g.recipients, venues: g.venues, at: Date.now() },
+    ]);
     return {
       title: 'Approved',
-      note: `<b>${ctx.esc(g.name)}</b> can now send up to ${ctx.esc(g.dailyText)} SOL a day from <span class="mono">${ctx.esc(found.wallet)}</span>. Fund that address to give it something to send.`,
+      note: `<b>${ctx.esc(g.name)}</b> can now act on Solana within these limits, from <span class="mono">${ctx.esc(found.wallet)}</span>. Add funds to that address from the agent's page.`,
       tx: txLink(sig),
     };
   });
@@ -277,32 +345,45 @@ export async function drawSolAgent(ctx: SolContext, el: HTMLElement, ref: string
     el.innerHTML = SCREENS.PermDetail({ name: 'Agent', stateHtml: '', spent: '', barDisplay: 'none', spentPct: '0%', spentNote: 'This browser has no agent with that ID.', can: [], ...off, revokeHref: location.hash, revokeAttrHtml: 'data-gone' });
     return;
   }
-  const can = [
-    { name: 'Payments', what: `Send SOL, up to ${s.daily} SOL a day` },
-    { name: 'Lasts', what: 'Until you revoke it' },
-  ];
-  const draw = (live: boolean | null, spent: string, pct: number) => {
+  const can = rulesOf(s);
+  const draw = (live: boolean | null, spent: string, pct: number, balance = '') => {
     el.innerHTML = SCREENS.PermDetail({
       name: s.label,
       stateHtml: live === null ? '' : live ? '<span style="font-size: 13px; color: var(--mv-success)">● Active</span>' : '<span style="font-size: 13px; color: var(--mv-warning)">● Ended</span>',
       spent,
       barDisplay: 'block',
       spentPct: `${pct}%`,
-      spentNote: `Resets about a day after it starts · Solana · uses funds at ${short(s.wallet)}`,
+      spentNote: `Resets about a day after it starts · Solana · uses funds at ${short(s.wallet)}${balance ? ` · holds ${balance}` : ''}`,
       can: can.map((x, i, a) => ({ ...x, rule: i < a.length - 1 ? '1px solid var(--mv-line)' : '0' })),
       ...off,
       revokeHref: location.hash,
       revokeAttrHtml: live ? `data-sol-revoke="${s.roleId}:${s.agent}"` : 'data-gone',
     });
     el.querySelectorAll<HTMLElement>('[data-sol-revoke]').forEach((b) => (b.onclick = (e) => (e.preventDefault(), revokeSol(ctx, b.dataset.solRevoke!))));
+    if (live && ctx.fundSolana) {
+      // Add SOL from the wallet's own Solana address, through its Send form.
+      const add = document.createElement('p');
+      add.style.cssText = 'text-align: center; margin: 12px 0 0';
+      add.innerHTML = `<a href="${location.hash}" data-sol-fund class="link-btn">Add SOL to this account</a><br><span class="small muted mono">${ctx.esc(s.wallet)}</span>`;
+      el.append(add);
+      (el.querySelector('[data-sol-fund]') as HTMLElement).onclick = (e) => (e.preventDefault(), ctx.fundSolana!(s.wallet));
+    }
   };
   draw(null, '…', 0);
-  const d = await accountData(s.swig).catch(() => null);
+  const [d, bal] = await Promise.all([accountData(s.swig).catch(() => null), rpc<{ value: number }>('getBalance', [s.wallet, { commitment: 'confirmed' }]).catch(() => null)]);
+  const balance = bal ? lamportsText(BigInt(bal.value)) : '';
   const role = d ? sol.parseWallet(d).roles.find((r) => r.id === s.roleId && r.key === s.agent) : undefined;
-  const lim = role ? dailyLeft(role) : null;
-  if (!role || !lim) return draw(false, `0 of ${s.daily} SOL`, 0);
-  const used = lim.cap - lim.left;
-  draw(true, `${lamportsText(used)} of ${s.daily} SOL`, lim.cap ? Math.min(100, Number((used * 100n) / lim.cap)) : 0);
+  if (!role) return draw(false, s.daily ? `0 of ${s.daily} SOL` : `0 of ${s.usdc} USDC`, 0, balance);
+  const perms = sol.readPermissions(role.permissions);
+  const meter = (k: 'sol' | 'usdc') => {
+    const p = perms.find((x) => (k === 'sol' ? x.kind === 'solRecurringLimit' : x.kind === 'tokenRecurringLimit' && x.mint === USDC)) as { amount: bigint } | undefined;
+    const left = perms.left.get(k === 'sol' ? 'sol' : USDC);
+    return p && left !== undefined ? { cap: p.amount, used: p.amount - left, decimals: k === 'sol' ? 9 : USDC_DECIMALS, sym: k === 'sol' ? 'SOL' : 'USDC' } : null;
+  };
+  const ms = [meter('sol'), meter('usdc')].filter((x): x is NonNullable<typeof x> => !!x);
+  const m = ms.find((x) => x.used > 0n) ?? ms[0];
+  if (!m) return draw(true, 'No spending allowed', 0, balance);
+  draw(true, `${unitsText(m.used, m.decimals) || '0'} ${m.sym} of ${unitsText(m.cap, m.decimals)} ${m.sym}`, m.cap ? Math.min(100, Number((m.used * 100n) / m.cap)) : 0, balance);
 }
 
 /** How long this browser's assertions are, learned from the last one (RemoveAuthorityV1 signs its payload length). */

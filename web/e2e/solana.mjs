@@ -61,9 +61,13 @@ await page.waitForSelector('#sol-grant', { timeout: 30_000 }).catch(async () => 
 await page.fill('#sol-grant [name="label"]', 'E2E payments');
 await page.fill('#sol-grant [name="agent"]', agent);
 await page.fill('#sol-grant [name="daily"]', '0.002');
+await page.fill('#sol-grant [name="usdc"]', '1.5');
+const friend = b58(crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32));
+await page.fill('#sol-grant [name="recipients"]', friend);
 await page.click('#sol-review');
 await page.waitForSelector('#yes', { timeout: 10_000 });
-check(/Paid by Marvii/.test(await page.textContent('#modal')), 'the grant sheet shows the limits and who pays the fee');
+const sheet = (await page.textContent('#modal')).replace(/\s+/g, ' ');
+check(/Paid by Marvii/.test(sheet) && /1\.5 USDC/.test(sheet) && /1 saved address/.test(sheet), 'the grant sheet shows SOL and USDC limits, one recipient and who pays the fee');
 await page.click('#yes');
 if (!(await waitDone('grant: wallet created and agent added with one passkey tap'))) process.exit(1);
 
@@ -75,7 +79,12 @@ const ref = await card?.getAttribute('data-sol-revoke');
 await page.goto(`http://localhost:5173/#/agent?sol=${ref}`);
 await page.waitForFunction(() => /Active/.test(document.getElementById('agent-detail')?.textContent ?? ''), null, { timeout: 30_000 }).catch(() => {});
 const detail = (await page.textContent('#agent-detail')).replace(/\s+/g, ' ');
-check(/Active/.test(detail) && /0 SOL of 0\.002 SOL/.test(detail), `agent page: ${detail.match(/[^.]*of 0\.002 SOL/)?.[0] ?? detail.slice(0, 120)}`);
+check(/Active/.test(detail) && /0 SOL of 0\.002 SOL/.test(detail) && /1\.5 USDC a day, only to 1 saved address/.test(detail), `agent page: ${detail.slice(0, 200)}`);
+// Add SOL: the existing Solana Send form, addressed to the agents' account.
+await page.click('[data-sol-fund]');
+const to = await page.waitForSelector('#send [name="to"]', { timeout: 5_000 }).then((e) => e.inputValue()).catch(() => '');
+check(to.length >= 32 && detail.includes(to.slice(0, 4)), `Add SOL opens Send on Solana, to ${to}`);
+await page.click('#send #cancel');
 
 // 3. Revoke with the passkey.
 await page.click('#agent-detail [data-sol-revoke]');

@@ -23,6 +23,9 @@ pub mod evm;
 mod hl;
 mod utxo;
 pub mod sol;
+pub mod olive;
+pub mod world;
+pub mod magiceden;
 pub mod xrpl;
 pub mod stellar;
 pub mod tron;
@@ -34,7 +37,6 @@ pub mod aster;
 pub mod synthetix;
 pub mod opinion;
 pub mod ctf_order;
-pub mod perps;
 pub mod rules;
 
 use defuse_wallet::{
@@ -317,12 +319,10 @@ impl Extension {
     /// attach the returned signature. Checks nothing about any session.
     pub fn sol_message(&self, self_address: String, action: Action) -> String {
         let (recent_blockhash, instructions, atas) = match action {
-            Action::SolTx { recent_blockhash, instructions, atas, .. } => (recent_blockhash, instructions, atas),
-            // self_address: the trading key, which pays and signs.
-            Action::PhoenixOrder { recent_blockhash, instructions, .. } => (recent_blockhash, instructions, vec![]),
+            Action::SolTx { recent_blockhash, instructions, atas } => (recent_blockhash, instructions, atas),
             _ => env::panic_str("not a Solana transaction"),
         };
-        let sg = rules::SolGrant { self_address, venues: vec![], recipients: vec![], nft_floor: near_sdk::json_types::U128(0), perps: vec![] };
+        let sg = rules::SolGrant { self_address, venues: vec![], recipients: vec![], nft_floor: near_sdk::json_types::U128(0) };
         let me = sol::b58(&sg.self_address).unwrap_or_else(|e| env::panic_str(e));
         let ixs = sol::parse(&instructions).unwrap_or_else(|e| env::panic_str(e));
         let _ = atas;

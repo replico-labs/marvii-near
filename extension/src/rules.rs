@@ -103,8 +103,8 @@ pub struct UtxoGrant {
     pub recipients: Vec<String>,
 }
 
-/// A Solana venue: a program with a decoder in `sol.rs`, and the pool or
-/// market (`scope`) the agent may use there, base58.
+/// A Solana venue: Olive, World or Magic Eden (olive.rs, world.rs,
+/// magiceden.rs); its `scope` is the program itself, base58.
 #[near(serializers = [borsh, json])]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SolVenue {
@@ -112,10 +112,9 @@ pub struct SolVenue {
     pub scope: String,
 }
 
-/// What the agent may do on Solana. Caps use `sol` (lamports, wrapped SOL
-/// included, fees and rent counted), `spl:<mint>`, for Kamino borrows
-/// `borrow:solana:<mint>`, and for Tensor listings `nft:solana` (a count).
-/// A Tensor venue's scope is the marketplace program itself.
+/// What the agent may do on Solana. Caps use `sol` (lamports, fees and
+/// rent counted), `spl:<mint>`, and for Magic Eden listings `nft:solana` (a
+/// count).
 #[near(serializers = [borsh, json])]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SolGrant {
@@ -125,14 +124,10 @@ pub struct SolGrant {
     pub venues: Vec<SolVenue>,
     /// Addresses SOL and token payments may go to.
     pub recipients: Vec<String>,
-    /// Tensor: the lowest price (lamports) the agent may list an NFT at,
+    /// Magic Eden: the lowest price (lamports) the agent may list an NFT at,
     /// so it can't sell one cheaply to an accomplice. Zero: no listing.
     #[serde(default)]
     pub nft_floor: U128,
-    /// Phoenix perps: the isolated subaccounts the agent trades, each with
-    /// the account's own trading key (perps.rs). Empty: no Phoenix perps.
-    #[serde(default)]
-    pub perps: Vec<crate::perps::PerpsDesk>,
 }
 
 /// What the agent may do on the XRP Ledger. Caps use `xrp` (drops, fees
@@ -447,17 +442,20 @@ pub enum Action {
         instructions: Vec<SolIx>,
         #[serde(default)]
         atas: Vec<SolAta>,
-        /// The account's Kamino obligations the transaction uses.
-        #[serde(default)]
-        obligations: Vec<SolObligation>,
-        /// The account's Phoenix perps trader accounts the transaction uses.
-        #[serde(default)]
-        traders: Vec<SolTrader>,
     },
-    /// Phoenix perps orders, signed by the account's trading key for an
-    /// isolated subaccount (perps.rs); `bump` derives that subaccount's
-    /// trader account.
-    PhoenixOrder { sub: u8, bump: u8, recent_blockhash: String, instructions: Vec<SolIx> },
+    /// A transaction Olive's API prepared (olive.rs): the message bytes,
+    /// hex, exactly as Olive serialized them, and the bump of the account's
+    /// own USDC token account.
+    OliveTx { message: String, usdc_bump: u8 },
+    /// Olive's sign-in text, signed as a message (olive.rs).
+    OliveSignIn { text: String },
+    /// A trade World's API prepared (world.rs): the message bytes, hex, and
+    /// the bump of the account's own token account for the output mint.
+    WorldTx { message: String, dest_bump: u8 },
+    /// A listing, cancel or buy Magic Eden's API prepared (magiceden.rs):
+    /// the message bytes, hex, and the bump of the account's own token
+    /// account for the NFT a buy receives.
+    MagicEdenTx { message: String, nft_bump: u8 },
 }
 
 #[near(serializers = [json])]
@@ -487,26 +485,6 @@ pub struct SolAta {
     pub owner: String,
     pub mint: String,
     pub token_program: String,
-    pub bump: u8,
-}
-
-/// The account's own Kamino obligation in a market: the default one (tag
-/// 0, id 0, no seed accounts, as klend-sdk's VanillaObligation), at the
-/// address the extension derives from the account, the market and `bump`.
-/// Like an ATA's, a wrong bump gives an address no obligation lives at.
-#[near(serializers = [json])]
-#[derive(Clone, Debug)]
-pub struct SolObligation {
-    pub market: String,
-    pub bump: u8,
-}
-
-/// One of the account's Phoenix trader accounts: subaccount (0, cross
-/// margin, or an isolated one) and the PDA's bump.
-#[near(serializers = [json])]
-#[derive(Clone, Debug)]
-pub struct SolTrader {
-    pub sub: u8,
     pub bump: u8,
 }
 
@@ -666,26 +644,18 @@ pub fn validate_grant(
     if let Some(sg) = &g.sol {
         sol::b58(&sg.self_address)?;
         for v in &sg.venues {
-            if !(sol::STAKE_POOL_PROGRAMS.contains(&v.program.as_str()) || v.program == sol::KAMINO || v.program == sol::TENSOR || v.program == sol::JUPITER || v.program == sol::PHOENIX) {
+            if !(crate::olive::OLIVE.contains(&v.program.as_str()) || v.program == crate::world::WORLD || v.program == crate::magiceden::M2) {
                 return Err("no decoder for that Solana program");
             }
-            sol::b58(&v.scope)?;
+            // The venue is the whole program: its service picks the market.
+            if v.scope != v.program {
+                return Err("an Olive, World or Magic Eden venue's scope is its program");
+            }
         }
         for r in &sg.recipients {
             sol::b58(r)?;
         }
-        for d in &sg.perps {
-            if !crate::perps::sub_ok(d.sub) || d.markets.is_empty() || d.markets.len() > 8 || sg.perps.iter().filter(|x| x.sub == d.sub).count() > 1 {
-                return Err("a Phoenix desk names subaccount 1 to 31 once, with 1 to 8 markets");
-            }
-            if sol::b58(&d.trader_key)? == sol::b58(&sg.self_address)? {
-                return Err("the trading key can't be the account's own key");
-            }
-            for m in &d.markets {
-                sol::b58(&m.market)?;
-            }
-        }
-        sol_items = sg.venues.len() + sg.recipients.len() + sg.perps.iter().map(|d| d.markets.len()).sum::<usize>();
+        sol_items = sg.venues.len() + sg.recipients.len();
     }
     let mut xrpl_items = 0;
     if let Some(x) = &g.xrpl {
@@ -1068,15 +1038,36 @@ pub fn check(
             let (_, hash, spends) = stellar::check(x, tx, queued, stellar::TESTNET)?;
             Plan { kind: Kind::Eddsa { path: "stellar".into(), message: hash.to_vec() }, spends }
         }
-        Action::SolTx { recent_blockhash, instructions, atas, obligations, traders } => {
+        Action::SolTx { recent_blockhash, instructions, atas } => {
             let sg = g.sol.as_ref().ok_or("Solana not allowed")?;
-            let (message, spends) = sol_message(sg, recent_blockhash, instructions, atas, obligations, traders, queued)?;
+            let (message, spends) = sol_message(sg, recent_blockhash, instructions, atas, queued)?;
             Plan { kind: Kind::Eddsa { path: "solana".into(), message }, spends }
         }
-        Action::PhoenixOrder { sub, bump, recent_blockhash, instructions } => {
+        Action::OliveTx { message, usdc_bump } => {
             let sg = g.sol.as_ref().ok_or("Solana not allowed")?;
-            let (message, spends) = phoenix_order_message(sg, *sub, *bump, recent_blockhash, instructions)?;
-            Plan { kind: Kind::Eddsa { path: format!("phoenix-{sub}"), message }, spends }
+            let message = hex::decode(message).map_err(|_| "message must be hex")?;
+            let spends = crate::olive::check_tx(sg, &message, *usdc_bump, queued)?;
+            Plan { kind: Kind::Eddsa { path: "solana".into(), message }, spends }
+        }
+        Action::WorldTx { message, dest_bump } => {
+            let sg = g.sol.as_ref().ok_or("Solana not allowed")?;
+            let message = hex::decode(message).map_err(|_| "message must be hex")?;
+            let spends = crate::world::check_tx(sg, &message, *dest_bump, queued)?;
+            Plan { kind: Kind::Eddsa { path: "solana".into(), message }, spends }
+        }
+        Action::MagicEdenTx { message, nft_bump } => {
+            let sg = g.sol.as_ref().ok_or("Solana not allowed")?;
+            let message = hex::decode(message).map_err(|_| "message must be hex")?;
+            let spends = crate::magiceden::check_tx(sg, &message, *nft_bump, queued)?;
+            Plan { kind: Kind::Eddsa { path: "solana".into(), message }, spends }
+        }
+        Action::OliveSignIn { text } => {
+            if queued {
+                return Err("a sign-in can't be queued");
+            }
+            let sg = g.sol.as_ref().ok_or("Solana not allowed")?;
+            crate::olive::check_sign_in(sg, text)?;
+            Plan { kind: Kind::Eddsa { path: "solana".into(), message: text.as_bytes().to_vec() }, spends: vec![] }
         }
         Action::IntentsDeposit { quote, signature, action: inner } => {
             if queued {
@@ -1348,22 +1339,12 @@ fn ft_call_msg_ok(g: &Grant, to: &AccountId, msg: &str, queued: bool) -> Result<
 }
 
 /// Checks a Solana transaction against the grant and compiles its message.
-#[allow(clippy::too_many_arguments)]
-pub fn sol_message(sg: &SolGrant, blockhash: &str, ixs: &[SolIx], atas: &[SolAta], obligations: &[SolObligation], traders: &[SolTrader], queued: bool) -> Result<(Vec<u8>, Vec<(String, u128)>), &'static str> {
+pub fn sol_message(sg: &SolGrant, blockhash: &str, ixs: &[SolIx], atas: &[SolAta], queued: bool) -> Result<(Vec<u8>, Vec<(String, u128)>), &'static str> {
     let me = sol::b58(&sg.self_address)?;
-    if atas.len() > 12 || obligations.len() > 4 || traders.len() > 4 {
+    if atas.len() > 12 {
         return Err("too many token accounts");
     }
-    let mut own = sol::Own { me, atas: vec![], obligations: vec![], traders: vec![] };
-    for t in traders {
-        if t.sub != 0 && !sg.perps.iter().any(|d| d.sub == t.sub) {
-            return Err("a subaccount the grant doesn't list");
-        }
-        own.traders.push((crate::perps::trader_account(&me, t.sub, t.bump), t.sub));
-    }
-    for o in obligations {
-        own.obligations.push(sol::kamino_obligation(&me, &sol::b58(&o.market)?, o.bump));
-    }
+    let mut own = sol::Own { me, atas: vec![] };
     for a in atas {
         let (o, m, tp) = (sol::b58(&a.owner)?, sol::b58(&a.mint)?, sol::b58(&a.token_program)?);
         if a.token_program != sol::TOKEN && a.token_program != sol::TOKEN_2022 {
@@ -1375,18 +1356,4 @@ pub fn sol_message(sg: &SolGrant, blockhash: &str, ixs: &[SolIx], atas: &[SolAta
     sol::check(sg, &own, &ixs, &sol::b58(blockhash)?, queued)
 }
 
-/// Checks the trading key's orders for subaccount `sub` and compiles the
-/// message it signs (the trading key pays the fee).
-pub fn phoenix_order_message(sg: &SolGrant, sub: u8, bump: u8, blockhash: &str, ixs: &[SolIx]) -> Result<(Vec<u8>, Vec<(String, u128)>), &'static str> {
-    let desk = sg.perps.iter().find(|d| d.sub == sub).ok_or("a subaccount the grant doesn't list")?;
-    let key = sol::b58(&desk.trader_key)?;
-    let trader = crate::perps::trader_account(&sol::b58(&sg.self_address)?, sub, bump);
-    let ixs = sol::parse(ixs)?;
-    let spends = crate::perps::check_order(desk, &key, &trader, &ixs)?;
-    let msg = sol::compile(&key, &ixs, &sol::b58(blockhash)?)?;
-    if msg.len() > sol::MAX_MESSAGE {
-        return Err("transaction too large");
-    }
-    Ok((msg, spends))
-}
 
