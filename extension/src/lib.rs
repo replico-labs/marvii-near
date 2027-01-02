@@ -28,6 +28,7 @@ pub mod world;
 pub mod magiceden;
 pub mod xrpl;
 pub mod stellar;
+pub mod sunx;
 pub mod tron;
 pub mod ton;
 pub mod ton_cell;

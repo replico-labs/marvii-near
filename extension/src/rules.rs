@@ -192,6 +192,9 @@ pub struct TronGrant {
     /// TRC-721 contracts whose NFTs it may move or approve a marketplace for.
     #[serde(default)]
     pub nfts: Vec<String>,
+    /// SunX: sign its login nonce and withdrawals to the account (sunx.rs).
+    #[serde(default)]
+    pub sunx: bool,
 }
 
 #[near(serializers = [borsh, json])]
@@ -386,6 +389,9 @@ pub enum Action {
     StellarTx { tx: stellar::StellarTx },
     /// A TRON transaction from typed fields.
     TronTx { tx: tron::TronTx },
+    /// A message SunX's site asks the TRON key to sign: its login nonce or
+    /// a withdrawal to the account (sunx.rs).
+    SunxMessage { text: String },
     /// A TON wallet message from typed messages.
     TonTx { tx: ton::TonTx },
     /// A NEAR Intents top-up: 1Click's signed quote (the exact JSON it
@@ -986,6 +992,13 @@ pub fn check(
             let t = g.tron.as_ref().ok_or("TRON not allowed")?;
             let (_, id, spends) = tron::check(t, tx, queued)?;
             Plan { kind: Kind::Evm { path: "tron".into(), hash: id }, spends }
+        }
+        Action::SunxMessage { text } => {
+            if queued {
+                return Err("a SunX message can't be queued");
+            }
+            let t = g.tron.as_ref().ok_or("TRON not allowed")?;
+            Plan { kind: Kind::Evm { path: "tron".into(), hash: crate::sunx::check(t, text)? }, spends: vec![] }
         }
         Action::OpinionOrder { order } => {
             if queued {

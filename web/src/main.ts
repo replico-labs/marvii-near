@@ -11,6 +11,8 @@ import { RELAYER, account, formatNear, relayer, setRpc, view, type Config } from
 import { hasHistory, history, type HistoryItem } from './history';
 import { DEMO, SCREENS, VIEWS } from './screens';
 import * as PU from './perm-ui';
+import * as WC from './wc';
+import { recoverAddress } from 'viem';
 
 // EVM test chains shown on the dashboard. One address on all of them: the
 // MPC signer's derived_public_key for the wallet and path `evm`.
@@ -633,7 +635,7 @@ async function backToWallet() {
 /** Protean's own pages (chat, models, files, playbooks): not live yet, so
  *  outside ?demo they all show the Protean page instead of mockup data. */
 const COMING = /^(protean-|pb-|playbook-on$)/;
-const LIVE_ONLY = ['send', 'receive', 'scan', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
+const LIVE_ONLY = ['send', 'receive', 'scan', 'connect-site', 'send-done', 'setup-1', 'setup-2', 'setup-3', 'passkey'];
 function mockupScreens() {
   const have = new Set(Array.from(document.querySelectorAll<HTMLElement>('.view')).map((v) => v.dataset.view));
   const html = Object.entries(VIEWS)
@@ -1515,6 +1517,7 @@ ${UI.label('Security')}${UI.card(
   UI.row('Lock after', `${LOCK_MS / 60000} minutes away`, { last: true }))}
 ${UI.label('Wallet')}${UI.card(
   UI.row('Your addresses', `${chainList.length} chains`, { href: '#/bychain' }) +
+  UI.row('Connected sites', 'TRON, Solana', { href: '#/connect-site' }) +
   UI.row('Marvii version', updateFrom.length ? 'Update ready' : 'Up to date', { href: '#/update', color: updateFrom.length ? 'var(--mv-iris)' : undefined }) +
   UI.row('Network', cfg.chain_id === 'mainnet' ? 'Mainnet' : 'Testnet') +
   UI.row('Currency', 'USD', { last: true }))}
@@ -1906,6 +1909,261 @@ function drawActivity() {
   });
 }
 
+// ---- Sites: Marvii as a WalletConnect wallet (TRON and Solana) ----
+
+/** What a site asked this passkey to sign, decoded here: the Confirm sheet
+ *  shows `html` only if the hash or bytes requested are exactly `expect`. */
+type SiteSign = { name: string; url: string; chain: string; path: 'tron' | 'solana'; expect: string; html: string; warn?: string };
+
+const SITE_NAMES: Record<string, string> = {
+  TEubMt2TNag5NN1JXVaeysUk8GNTTYmtVX: 'the SunX vault',
+  TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t: 'USDT',
+};
+const MAX_U256 = 2n ** 256n - 1n;
+
+/** Plain words for a TRON transaction a site sent, from its own bytes. */
+async function siteTronHtml(t: WC.TronTxInfo, mainnet: boolean): Promise<{ html: string; warn?: string }> {
+  const trx = (sun: bigint) => `${esc(fmtUnits(sun, 6))} TRX`;
+  const name = (a: string) => (SITE_NAMES[a] ? `<b>${esc(SITE_NAMES[a])}</b> ${copyable(a)}` : TRON_NAMES[a] ? `<b>${esc(TRON_NAMES[a])}</b>` : copyable(a));
+  const fee = `<div class="small muted">Fee limit ${trx(t.feeLimit)} · expires ${esc(new Date(Number(t.expiration)).toLocaleTimeString())}${mainnet ? ' · <b>TRON mainnet: real funds</b>' : ''}</div>`;
+  if (t.kind === 'transfer') return { html: `<b>Approve:</b> Send <b>${trx(t.sun)}</b> to ${name(t.to)} on TRON${fee}` };
+  const sel = t.data.slice(0, 10).toLowerCase();
+  const word = (k: number) => t.data.slice(10 + 64 * k, 74 + 64 * k);
+  const num = (k: number) => BigInt('0x' + (word(k) || '0'));
+  const value = t.sun ? ` and send ${trx(t.sun)} with it` : '';
+  if (sel === '0x095ea7b3' && t.data.length === 138) {
+    const spender = await WC.tronWordAddress(word(0));
+    const amt = num(1);
+    const token = SITE_NAMES[t.to] ?? TRON_NAMES[t.to] ?? 'this token';
+    const unlimited = amt >= MAX_U256 / 2n;
+    return {
+      html: `<b>Approve:</b> Let ${name(spender)} take ${unlimited ? '<b class="error">any amount</b>' : `<b>${esc(fmtUnits(amt, 6))}</b>`} of ${esc(token)} ${copyable(t.to)}${value}${fee}`,
+      warn: unlimited ? 'This lets the contract take all of this token, now and later.' : undefined,
+    };
+  }
+  if (sel === '0x0efe6a8b' && t.to === 'TEubMt2TNag5NN1JXVaeysUk8GNTTYmtVX' && t.data.length === 202) {
+    const cur = await WC.tronWordAddress(word(0));
+    const sym = SITE_NAMES[cur] ?? TRON_NAMES[cur] ?? short(cur);
+    return { html: `<b>Approve:</b> Deposit <b>${esc(fmtUnits(num(1), 6))} ${esc(sym)}</b> into ${name(t.to)}${value}<div class="small muted">SunX credits it to this account's SunX balance.</div>${fee}` };
+  }
+  return {
+    html: `<b>Approve:</b> Call ${esc(fnName(sel))} on ${name(t.to)}${value}${fee}<details class="more"><summary>Call data</summary><pre class="mono small">${esc(t.data)}</pre></details>`,
+    warn: "This page can't explain this call. Approve only if you know what it does.",
+  };
+}
+
+/** A TRON message a site sent: SunX's sign-in and withdrawal texts get plain words. */
+function siteTronMessageHtml(text: string): string {
+  const w = text.match(/^address:(T[1-9A-HJ-NP-Za-km-z]{33}),currency:usdt,chain:trc20usdt,amount:([0-9.]+),fee:([0-9.]+),nonce:[A-Za-z0-9]+$/);
+  if (w) {
+    if (w[1] !== tron.address) throw new Error('This withdrawal pays another address, not yours');
+    return `<b>Approve:</b> Withdraw <b>${esc(w[2])} USDT</b> from SunX to your own TRON address ${copyable(w[1])}<div class="small muted">SunX's fee ${esc(w[3])} USDT</div>`;
+  }
+  const login = /^[A-Za-z0-9]{8,64}$/.test(text);
+  return `<b>Approve:</b> Sign ${login ? 'in with this code' : 'this message'}<pre class="mono small" style="white-space: pre-wrap">${esc(text)}</pre><div class="small muted">A message moves no funds by itself.</div>`;
+}
+
+/** Plain words for a Solana transaction a site sent: which programs it runs. */
+function siteSolHtml(t: WC.SolTxInfo, mainnet: boolean): { html: string; warn: string } {
+  const progs = t.programs.map((p) => (SOL_PROGRAMS[p] ? `<b>${esc(SOL_PROGRAMS[p])}</b>` : copyable(p))).join(', ');
+  const payer = t.feePayer === solana.address ? 'you' : copyable(t.feePayer);
+  return {
+    html: `<b>Approve:</b> A Solana transaction using ${progs}<div class="small muted">Fee paid by ${payer} · ${t.signers.length} signer${t.signers.length === 1 ? '' : 's'}${t.lookups ? ` · ${t.lookups} address table${t.lookups === 1 ? '' : 's'}` : ''}${mainnet ? ' · <b>Solana mainnet: real funds</b>' : ''}</div>`,
+    warn: "This page can't show the amounts in this transaction. Approve only if you started it on this site just now.",
+  };
+}
+
+/** TRON's r ‖ s ‖ v from the MPC signature, low-s, checked to be this account's. */
+async function tronSig(out: { mpc_signature?: unknown }, hash: string): Promise<string> {
+  const sig = out.mpc_signature as any;
+  if (!sig?.big_r) throw new Error('No signature came back');
+  const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  let s = BigInt('0x' + sig.s.scalar);
+  let v = Number(sig.recovery_id);
+  if (s > N / 2n) {
+    s = N - s;
+    v ^= 1;
+  }
+  const hex65 = `0x${sig.big_r.affine_point.slice(2)}${s.toString(16).padStart(64, '0')}${(27 + v).toString(16)}` as `0x${string}`;
+  const evm = await recoverAddress({ hash: `0x${hash}`, signature: hex65 });
+  if ((await WC.tronHexAddress('41' + evm.slice(2))) !== tron.address) throw new Error('The signature is not from this account');
+  return hex65;
+}
+
+/** Shows a site's request on the Confirm sheet; resolves with what goes back to the site. */
+function siteConfirm(site: SiteSign, msg: string, reply: (out: { mpc_signature?: unknown }) => Promise<unknown>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    confirm(msg, {
+      site,
+      onCancel: () => reject(new Error('Rejected by the user')),
+      after: async (out) => {
+        try {
+          resolve(await reply(out));
+        } catch (e) {
+          reject(e);
+          throw e;
+        }
+        return { title: 'Signed', note: `Sent back to ${esc(site.name)}.` };
+      },
+    });
+  });
+}
+
+const siteHost = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+async function siteRequest(peer: { name: string; url: string }, chain: string, method: string, p: any): Promise<unknown> {
+  const mainnet = WC.isMainnet(chain);
+  const base = { name: peer.name || siteHost(peer.url), url: siteHost(peer.url), chain: WC.chainName(chain) };
+  if (method === 'tron_signMessage') {
+    if (p?.address && p.address !== tron.address) throw new Error('Not this account');
+    const text = String(p?.message ?? '');
+    if (!text || text.length > 2000) throw new Error('Empty or too long');
+    const hash = WC.tronMessageHash(text);
+    const msg = core.owner_ecdsa_multi_sign_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, 'tron', JSON.stringify([hash]));
+    return siteConfirm({ ...base, path: 'tron', expect: hash, html: siteTronMessageHtml(text) }, msg, async (out) => ({ signature: await tronSig(out, hash) }));
+  }
+  if (method === 'tron_signTransaction') {
+    const tx = WC.tronTxParam(p);
+    const t = await WC.tronTx(tx);
+    if (t.owner !== tron.address) throw new Error('This transaction is not from your account');
+    const d = await siteTronHtml(t, mainnet);
+    const msg = core.owner_ecdsa_multi_sign_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, 'tron', JSON.stringify([t.txid]));
+    return siteConfirm({ ...base, path: 'tron', expect: t.txid, ...d }, msg, async (out) => {
+      const sig = await tronSig(out, t.txid);
+      return { ...tx, txID: t.txid, signature: [sig.slice(2)] };
+    });
+  }
+  if (method === 'solana_signMessage') {
+    if (p?.pubkey && p.pubkey !== solana.address) throw new Error('Not this account');
+    const text = WC.solText(String(p?.message ?? ''));
+    const bytes = new TextEncoder().encode(text);
+    if (!bytes.length || bytes.length > 1232) throw new Error('Empty or too long');
+    const h = WC.hex(bytes);
+    const msg = core.owner_eddsa_sign_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, 'solana', h);
+    return siteConfirm(
+      { ...base, path: 'solana', expect: h, html: `<b>Approve:</b> Sign this message<pre class="mono small" style="white-space: pre-wrap">${esc(text)}</pre><div class="small muted">A message moves no funds by itself.</div>` },
+      msg,
+      async (out) => ({ signature: WC.b58encode(solSig(out, h)) }),
+    );
+  }
+  if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
+    const ser = String(p?.transaction ?? '');
+    const t = WC.solTx(ser, solana.address);
+    const h = WC.hex(t.message);
+    const d = siteSolHtml(t, mainnet);
+    const msg = core.owner_eddsa_sign_message(cfg.chain_id, wallet, nonce32(), createdAt(), cfg.signer, 'solana', h);
+    return siteConfirm({ ...base, path: 'solana', expect: h, ...d }, msg, async (out) => {
+      const sig = solSig(out, h);
+      const signed = WC.solSigned(t, sig);
+      const signature = WC.b58encode(sig);
+      if (method === 'solana_signTransaction') return { signature, transaction: signed };
+      const rpc = WC.SOLANA_RPC[chain];
+      if (!rpc) throw new Error('Unknown Solana network');
+      const r = await post(rpc, { jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: [signed, { encoding: 'base64' }] });
+      if (r.error) throw new Error(r.error.message);
+      return { signature };
+    });
+  }
+  throw new Error('Unsupported request');
+}
+
+/** The ed25519 signature from the MPC result, checked against this account
+ *  over exactly these bytes (core checks it while building a transfer). */
+function solSig(out: { mpc_signature?: unknown }, messageHex: string): Uint8Array {
+  if (!out.mpc_signature) throw new Error('No signature came back');
+  core.solana_signed_tx(messageHex, JSON.stringify(out.mpc_signature), solana.address);
+  return Uint8Array.from((out.mpc_signature as any).signature as number[]);
+}
+
+/** The Connect sheet for a site's proposal, as the base-screens design draws it. */
+function siteProposal(p: any, approve: () => Promise<void>, reject: () => Promise<void>) {
+  const m = document.getElementById('modal')!;
+  const meta = p.params.proposer.metadata;
+  const host = siteHost(meta.url);
+  const v = p.verifyContext?.verified;
+  const scam = !!v?.isScam;
+  const check = scam || v?.validation === 'INVALID'
+    ? `<div style="font-size: 13px; color: var(--mv-coral)">${scam ? 'Known scam site' : "Doesn't match the site it claims"}</div>`
+    : v?.validation === 'VALID'
+      ? `<div style="font-size: 13px; color: var(--mv-success)">Verified site</div>`
+      : `<div style="font-size: 13px; color: var(--mv-brass)">Not verified: check the address</div>`;
+  const asked = [...Object.values(p.params.requiredNamespaces ?? {}), ...Object.values(p.params.optionalNamespaces ?? {})].flatMap((n: any) => n.chains ?? []);
+  const chains = [...new Set(asked.filter((c: string) => c in WC.TRON_CHAINS || c in WC.SOLANA_CHAINS).map((c: string) => WC.chainName(c)))];
+  const rows = [
+    ['Account', esc(document.getElementById('acct-name')?.textContent?.trim() || short(wallet))],
+    ['Chains', esc(chains.join(', ') || '—')],
+    ['It can see', 'Your addresses on those chains'],
+    ['Each request', "Opens Marvii's review and your passkey"],
+  ];
+  const icon = (meta.icons ?? []).find((u: string) => /^https:/.test(u));
+  m.innerHTML = `<div class="backdrop" style="background: rgba(0,0,0,0.45)"><section role="dialog" aria-label="Connect request" style="position: fixed; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; background: var(--mv-surface); border-top: 1px solid var(--mv-line); border-radius: 28px 28px 0 0; padding: 12px 20px 28px">
+<div style="width: 40px; height: 5px; border-radius: 9px; background: var(--mv-line); margin: 0 auto 16px"></div>
+<div style="display: flex; align-items: center; gap: 12px">${icon ? `<img src="${esc(icon)}" alt="" referrerpolicy="no-referrer" style="width: 44px; height: 44px; border-radius: 14px; flex: none">` : `<div style="width: 44px; height: 44px; border-radius: 14px; background: var(--mv-sky); color: var(--mv-paper); font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none">${esc(host.slice(0, 1).toUpperCase())}</div>`}
+<div style="min-width: 0"><div style="font-size: 18px; font-weight: 700; overflow-wrap: anywhere">${esc(host)} wants to connect</div>${check}</div></div>
+<section style="margin-top: 14px; background: var(--mv-paper); border-radius: 16px; padding: 4px 14px">${rows.map(([k, val], i) => `<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 14px; border-bottom: ${i === rows.length - 1 ? '0' : '1px solid var(--mv-line)'}"><span style="color: var(--mv-ink2)">${esc(k)}</span><span style="font-weight: 600; text-align: right">${val}</span></div>`).join('')}</section>
+<p style="margin: 12px 0 0; font-size: 13px; color: var(--mv-ink2)">Connecting doesn't move funds. Every transaction it asks for opens Marvii's review and your passkey.</p>
+<div style="display: flex; gap: 10px; margin-top: 16px"><button type="button" id="wc-no" style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-line); color: var(--mv-ink); font-size: 16px; font-weight: 600; border: 0">Cancel</button><button type="button" id="wc-yes" ${scam ? 'disabled' : ''} style="flex: 1; height: 52px; border-radius: 999px; background: var(--mv-ink); color: var(--mv-paper); font-size: 16px; font-weight: 700; border: 0">Connect</button></div>
+<div id="wc-status" class="status"></div></section></div>`;
+  document.getElementById('wc-no')!.onclick = () => {
+    m.innerHTML = '';
+    reject().catch(() => {});
+  };
+  document.getElementById('wc-yes')!.onclick = async () => {
+    try {
+      await approve();
+      m.innerHTML = '';
+      localStorage.setItem('marvii.sites', '1');
+      status(`Connected to ${host}.`, 'ok');
+    } catch (e) {
+      document.getElementById('wc-status')!.innerHTML = `<span class="error">${esc((e as Error).message ?? e)}</span>`;
+    }
+  };
+}
+
+function siteBoot() {
+  return WC.start({
+    addresses: () => ({ tron: tron.address, solana: solana.address }),
+    onProposal: siteProposal,
+    onRequest: siteRequest,
+    onChange: drawSites,
+  });
+}
+
+async function siteConnect(uri: string) {
+  if (!tron.address && !solana.address) throw new Error('Your addresses are still loading. Try again in a moment.');
+  await siteBoot();
+  await WC.pair(uri);
+  status('Waiting for the site…', 'info');
+}
+
+/** Sites: paste a WalletConnect link; the sites connected, each with Disconnect. */
+function drawSites() {
+  const box = document.getElementById('connect-screen');
+  if (!box) return;
+  const list = WC.sessions();
+  const on = !!WC.WC_PROJECT_ID;
+  box.innerHTML = `${UI.head('Connected sites', '#/settings')}
+<p style="margin: 8px 0 0; font-size: 15px; color: var(--mv-ink2)">Use Marvii on a site's own page through WalletConnect, on TRON and Solana. Each request it sends opens Marvii's review and your passkey.</p>
+${on ? '' : UI.notice('Not set up yet', "Site connections need a WalletConnect project for this page. They'll appear here once it's set.")}
+<form id="wc-form" style="display: flex; gap: 8px; margin-top: 16px"><input name="uri" placeholder="Paste the site's wc: link" autocomplete="off" autocapitalize="none" spellcheck="false" required style="flex: 1; min-width: 0" ${on ? '' : 'disabled'}><button class="primary" ${on ? '' : 'disabled'}>Connect</button></form>
+<p class="small muted" style="margin: 8px 4px 0">On the site, choose WalletConnect, then copy its link, or scan its QR code with Scan.</p>
+${UI.label('Connected')}${list.length
+  ? UI.card(list.map((s, i) => `<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: ${i === list.length - 1 ? '0' : '1px solid var(--mv-line)'}"><div style="flex: 1; min-width: 0"><div style="font-weight: 600">${esc(siteHost(s.peer.metadata.url))}</div><div class="small muted">${esc([...new Set(Object.values(s.namespaces).flatMap((n: any) => n.chains ?? []).map((c: string) => WC.chainName(c)))].join(', '))}</div></div><button type="button" class="secondary" data-wc-off="${esc(s.topic)}">Disconnect</button></div>`).join(''))
+  : '<p class="small muted" style="margin: 0 4px">No sites connected.</p>'}`;
+  (document.getElementById('wc-form') as HTMLFormElement).onsubmit = (ev) => {
+    ev.preventDefault();
+    const uri = String(new FormData(ev.target as HTMLFormElement).get('uri') ?? '');
+    siteConnect(uri).catch((e) => status(String((e as Error).message ?? e), 'error'));
+  };
+  box.querySelectorAll<HTMLElement>('[data-wc-off]').forEach((b) => (b.onclick = () => WC.disconnect(b.dataset.wcOff!).then(drawSites).catch((e) => status(String(e?.message ?? e), 'error'))));
+}
+
 // ---- Scan: a QR code with an address or a Marvii permission link ----
 
 /** An address the next Send form starts with (from Scan). */
@@ -1939,6 +2197,12 @@ function scanSheet() {
   const pasteForm = document.getElementById('scan-paste') as HTMLFormElement;
   const found = (raw: string) => {
     const v = raw.trim();
+    if (/^wc:/.test(v)) {
+      close();
+      location.hash = '#/connect-site';
+      siteConnect(v).catch((e) => status(String((e as Error).message ?? e), 'error'));
+      return;
+    }
     const link = v.match(/#\/connect\?r=[A-Za-z0-9_-]+$/);
     if (link) {
       close();
@@ -2358,6 +2622,10 @@ function route() {
     if (v?.dataset.view === 'agents') refreshEvmCards();
     if (['settings', 'passkeys', 'recovery', 'update'].includes(v?.dataset.view ?? '')) drawAccount();
     if (v?.dataset.view === 'requests') drawInbox();
+    if (v?.dataset.view === 'connect-site') {
+      drawSites();
+      if (localStorage.getItem('marvii.sites')) siteBoot().catch(() => {});
+    }
     if (v?.dataset.view === 'perm-review') drawReview();
     if (v?.dataset.view === 'tx') drawTx();
     if (v?.dataset.view === 'from-exchange') drawFromExchange();
@@ -3444,6 +3712,7 @@ async function dashboard() {
       </section>
     </div>
     <section class="view screen" data-view="bychain" id="bychain-screen"></section>
+    <section class="view screen" data-view="connect-site" id="connect-screen"></section>
     <section class="view screen" data-view="receive" id="receive-screen"></section>
     <section class="view screen" data-view="hyperliquid" id="hl-screen"></section>
     <section class="view screen" data-view="settings" id="settings-screen"></section>
@@ -3553,6 +3822,8 @@ async function dashboard() {
         if (c.id === 'solana') solana = { address: addr, balance: bal };
         if (c.id in UTXO_SEND) utxoAccounts[c.id] = { address: addr, balance: bal };
         if (c.id === 'tron') tron = { address: addr, balance: bal };
+        // Sites connected earlier can send requests again once the addresses are in.
+        if ((c.id === 'tron' || c.id === 'solana') && localStorage.getItem('marvii.sites')) siteBoot().catch(() => {});
         if (c.id === 'xrp') xrp = { address: addr, balance: bal, key: k };
         if (c.id === 'ton') ton = { address: addr, balance: bal, key: k };
         if (c.id === 'stellar') stellar = { address: addr, balance: bal, key: k };
@@ -4594,6 +4865,14 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
     // The wallet asks the MPC network to sign for its EVM address. Show the
     // transaction, and only if the hash being signed is that transaction's.
     const req = a.args?.request;
+    if (ctx.site) {
+      // A site's request: shown only if the wallet asks for exactly the
+      // hash or bytes this page decoded.
+      const s = ctx.site;
+      const want = s.path === 'tron' ? req?.domain_id === 0 && req.payload_v2?.Ecdsa === s.expect : req?.domain_id === 1 && req.payload_v2?.Eddsa === s.expect;
+      if (req?.path !== s.path || !want) throw new Error('The signature request does not match what the site asked for');
+      return `${s.html}${s.warn ? `<div class="warn small" style="margin-top: 6px">${esc(s.warn)}</div>` : ''}`;
+    }
     if (req?.path === 'tron') {
       if (!tronRaw || req.domain_id !== 0) throw new Error('A TRON signature request with no transaction to show');
       const d = JSON.parse(core.describe_tron_raw(tronRaw));
@@ -4697,7 +4976,7 @@ function explain(receiver: string, a: Described['external'][0]['actions'][0], ct
 
 /** What a Confirm sheet decodes alongside the message: the transaction each
  *  signature request must match. */
-type SignCtx = { tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: string; xrpTx?: string; tonBoc?: string; stellarTx?: string; legacyPlan?: string; adaPlan?: string; hlTransfer?: { amount: string; to_perp: boolean; nonce: number }; hlHypeToEvm?: { amount: string; time: number } };
+type SignCtx = { site?: SiteSign; tx?: string; solMessage?: string; btcPlan?: string; tronRaw?: string; xrpTx?: string; tonBoc?: string; stellarTx?: string; legacyPlan?: string; adaPlan?: string; hlTransfer?: { amount: string; to_perp: boolean; nonce: number }; hlHypeToEvm?: { amount: string; time: number } };
 
 /** What a passkey action did, for the success card: a word, a line, and
  *  each transaction it made with a link to that chain's explorer. */
@@ -4764,7 +5043,7 @@ function success(r: Done) {
 /** The Passkey board's sheet alone; the page behind is the real one, dimmed. */
 const passkeySheet = (d: Record<string, string>) => SCREENS.Passkey(d).replace(/^[\s\S]*?(<section role="dialog")/, '$1');
 
-function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { name: string; url: string }; after?: (out: Outcome & { mpc_signature?: unknown }) => Promise<Done> } = {}) {
+function confirm(msgJson: string, ctx: SignCtx & { onCancel?: () => void; pendingId?: number; app?: { name: string; url: string }; after?: (out: Outcome & { mpc_signature?: unknown }) => Promise<Done> } = {}) {
   const msg = core.normalize_request(msgJson);
   const d: Described = JSON.parse(core.describe_message(msg));
   blocked = false;
@@ -4808,8 +5087,10 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
     ? grantSheet(reqCall(), `Valid until ${esc(new Date(d.deadline).toLocaleTimeString())}. Decoded on this page from the exact message your passkey signs.`)
     : `<div class="backdrop" style="background: rgba(0,0,0,0.5)"><div class="sheet-screen">${passkeySheet({
       host: location.host,
-      title: ctx.app ? `${ctx.app.name} wants access to your account` : 'Confirm with your passkey',
-      subHtml: ctx.app
+      title: ctx.site ? `${ctx.site.url} asks you to sign` : ctx.app ? `${ctx.app.name} wants access to your account` : 'Confirm with your passkey',
+      subHtml: ctx.site
+        ? `On ${esc(ctx.site.chain)}, through WalletConnect. ${ctx.site.name !== ctx.site.url ? `It calls itself "${esc(ctx.site.name)}". ` : ''}Approve only if you asked for this on that site just now.`
+        : ctx.app
         ? `${ctx.app.url ? `${esc(ctx.app.url)} · ` : ''}The name is the app's own claim: approve only if you started this.<div style="margin-top: 6px; color: var(--mv-success)">✓ Its key was made inside Marvii's TEE, checked on NEAR. No one, not even the app, can read it.</div>`
         : `Use your passkey for ${esc(document.getElementById('acct-name')?.textContent?.trim() || short(wallet))}`,
       signingHtml: `<ul class="signing-list">${[...ops, ...calls].join('') || '<li>Nothing</li>'}</ul>`,
@@ -4839,11 +5120,13 @@ function confirm(msgJson: string, ctx: SignCtx & { pendingId?: number; app?: { n
   document.getElementById('no')!.onclick = (e) => {
     e.preventDefault();
     m.innerHTML = '';
+    ctx.onCancel?.();
   };
   const gb = document.getElementById('grant-back');
   if (gb) gb.onclick = (e) => {
     e.preventDefault();
     m.innerHTML = '';
+    ctx.onCancel?.();
   };
   document.getElementById('yes')!.onclick = async (e) => {
     e.preventDefault();

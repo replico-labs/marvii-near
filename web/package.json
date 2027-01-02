@@ -11,6 +11,9 @@
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
+    "@reown/walletkit": "1.7.0",
+    "@walletconnect/core": "2.26.2",
+    "@walletconnect/utils": "2.26.2",
     "qrcode-generator": "1.4.4",
     "viem": "2.57.8"
   },

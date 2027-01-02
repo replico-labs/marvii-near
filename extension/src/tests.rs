@@ -1243,6 +1243,7 @@ mod tron_chain {
             ],
             recipients: vec![FRIEND.into()],
             nfts: vec![],
+            sunx: false,
         }
     }
     fn tx(call: serde_json::Value) -> TronTx {
@@ -1259,6 +1260,58 @@ mod tron_chain {
         assert_eq!(hex::encode(id), "aaa3215f07397ea29ec5f8e92a808da8c424dc32e64d40f8aedb6ad547b035e2");
         // The supplied TRX plus the whole fee limit.
         assert_eq!(spends, vec![("trx".to_string(), 101_000_000)]);
+    }
+
+    /// SunX's vault deposit, as TronGrid built it on mainnet (wallet/triggersmartcontract,
+    /// 2 January 2027): a page answering SunX's `tron_signTransaction` over WalletConnect
+    /// can hand the extension these fields and get a signature for SunX's exact transaction.
+    #[test]
+    fn matches_sunx_deposit_built_by_mainnet_node() {
+        ctx(owner(), NearToken::ZERO, NOW);
+        const OWNER: &str = "TTPr6LHna8ZFn1zS1CgDrhStscEByjnKFD";
+        const VAULT: &str = "TEubMt2TNag5NN1JXVaeysUk8GNTTYmtVX";
+        let g = TronGrant {
+            self_address: OWNER.into(),
+            venues: vec![TronVenue { contract: VAULT.into(), selector: "0x0efe6a8b".into() }],
+            recipients: vec![],
+            nfts: vec![],
+            sunx: false,
+        };
+        let t: TronTx = serde_json::from_value(serde_json::json!({ "ref_block_bytes": "4bbe", "ref_block_hash": "4a25a39b0557e1c6",
+            "expiration": "1798906848000", "timestamp": "1798906791140", "fee_limit": "100000000",
+            "call": { "kind": "trigger", "contract": VAULT, "data": "0x0efe6a8b000000000000000000000000a614f803b6fd780986a42c78ec9c7f77e6ded13c00000000000000000000000000000000000000000000000000000000000f42400000000000000000000000000000000000000000000000000000000000000000" } })).unwrap();
+        let (raw, id, _) = tron::check(&g, &t, false).unwrap();
+        assert_eq!(hex::encode(raw), "0a024bbe22084a25a39b0557e1c64080c6d0b9ad345acf01081f12ca010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e74726163741294010a1541bf23155743fc30b85fb8dc0d27c6c247a8f09a431215413629a12194f5511336af568dc4fed31790de3c3d22640efe6a8b000000000000000000000000a614f803b6fd780986a42c78ec9c7f77e6ded13c00000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000000070e489cdb9ad34900180c2d72f");
+        assert_eq!(hex::encode(id), "f6bea64a7ac5db976465b7b7421da616a5fed9291d60d3a061ef0a5b70d0c4fb");
+    }
+
+    /// SunX's messages, hashed as TronWeb 6.5.3's signMessageV2 (utils.message.hashMessage).
+    #[test]
+    fn sunx_messages() {
+        ctx(owner(), NearToken::ZERO, NOW);
+        const OWNER: &str = "TTPr6LHna8ZFn1zS1CgDrhStscEByjnKFD";
+        let mut g = TronGrant { self_address: OWNER.into(), venues: vec![], recipients: vec![], nfts: vec![], sunx: true };
+        let login = "85A6B8F36D591055";
+        assert_eq!(hex::encode(crate::sunx::check(&g, login).unwrap()), "19e80926a7f619ebba88fa88616351e3a9c275a5061ba68cc0e75e90bf0118c3");
+        let w = format!("address:{OWNER},currency:usdt,chain:trc20usdt,amount:8.799999,fee:0,nonce:85A6B8F36D591055");
+        assert_eq!(hex::encode(crate::sunx::check(&g, &w).unwrap()), "c402d9f38d338c34ab3ac2ec18a50292d33c2aec2c807ec2ad34d713b9af2f81");
+        // Withdrawals only to the account, only USDT on TRON, exact layout.
+        let bad = [
+            format!("address:{FRIEND},currency:usdt,chain:trc20usdt,amount:1,fee:0,nonce:85A6B8F36D591055"),
+            format!("address:{OWNER},currency:trx,chain:trc20usdt,amount:1,fee:0,nonce:85A6B8F36D591055"),
+            format!("address:{OWNER},currency:usdt,chain:erc20usdt,amount:1,fee:0,nonce:85A6B8F36D591055"),
+            format!("address:{OWNER},currency:usdt,chain:trc20usdt,amount:1e9,fee:0,nonce:85A6B8F36D591055"),
+            format!("address:{OWNER},currency:usdt,chain:trc20usdt,amount:1,fee:0,nonce:85A6B8F36D591055,to:{FRIEND}"),
+            format!("currency:usdt,address:{OWNER},chain:trc20usdt,amount:1,fee:0,nonce:85A6B8F36D591055"),
+            "short1".to_string(),
+            "a login, with spaces".to_string(),
+            "0".repeat(65),
+        ];
+        for b in &bad {
+            assert!(crate::sunx::check(&g, b).is_err(), "{b}");
+        }
+        g.sunx = false;
+        assert_eq!(crate::sunx::check(&g, login), Err("SunX not allowed"));
     }
 
     fn word(a: &str) -> String { format!("{:0>64}", hex::encode(&tron::address(a).unwrap()[1..])) }
